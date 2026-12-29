@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pulso Pixel: Travesía</title>
+<meta name="description" content="Juego de naves en pixel art. Cada partida es distinta y el último jefe aprende de ti. Se abre en el navegador, sin instalar nada.">
+<link rel="canonical" href="https://d4v1d-19.github.io/adventure_pulse_game/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://d4v1d-19.github.io/adventure_pulse_game/">
+<meta property="og:title" content="Pulso Pixel: Travesía">
+<meta property="og:description" content="Juego de naves en pixel art. Cada partida es distinta y el último jefe aprende de ti. Se abre en el navegador, sin instalar nada.">
+<meta property="og:image" content="https://d4v1d-19.github.io/adventure_pulse_game/portada.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="es_CR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#181425">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Travesía">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-180.png">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#05030c;overflow:hidden}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;outline:none;touch-action:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;color:#e8f4ff;font:600 15px/1.45 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;text-align:center;background:#181425}
+#load h1 small{display:block;font-size:.5em;color:#feae34;text-shadow:2px 2px 0 #9e2835;margin-top:6px}#load h1{margin:0;font-size:clamp(34px,7vw,52px);line-height:1.05;letter-spacing:.02em;color:#fff;text-shadow:3px 3px 0 #b55088,6px 6px 0 #68386c}
+#bar{width:min(320px,70vw);height:4px;background:#3a4466;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#2ce8f5;transition:width .15s}
+#msg{margin:0;color:#b8c6e6;font-size:14px}
+#rot{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:14px;background:#181425;color:#e8f4ff;font:600 15px/1.45 ui-monospace,Menlo,Consolas,monospace;text-align:center;padding:24px;z-index:5}
+#rot b{font-size:44px;line-height:1;color:#2ce8f5}
+@media (orientation:portrait) and (pointer:coarse){#rot{display:grid}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="glcanvas" tabindex="1"></canvas>
+<div id="load">
+  <h1>PULSO PIXEL<br><small>TRAVESÍA</small></h1>
+  <div id="bar"><i></i></div>
+  <p id="msg"></p>
+</div>
+<div id="rot" aria-live="polite"><b>⟳</b><p id="turn"></p></div>
+<script>
+var register_plugin; // el bundle de macroquad la asigna sin declararla
+// Idioma: español si el aparato está en español; inglés en cualquier otro.
+const ES = /^es\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '');
+const SAY = ES ? {
+  load: 'Cargando el motor (Rust → WebAssembly)…',
+  part: (kb, all) => 'Cargando el motor… ' + kb + ' KB de ' + all + ' KB',
+  build: 'Compilando WebAssembly…',
+  nogl: 'Este navegador no tiene WebGL activado, así que el juego no puede arrancar.',
+  fail: 'No se pudo cargar el juego: ',
+  turn: ['Gira el teléfono a lo horizontal para jugar.', 'Arrastra el dedo para mover la nave.'],
+} : {
+  load: 'Loading the engine (Rust → WebAssembly)…',
+  part: (kb, all) => 'Loading the engine… ' + kb + ' KB of ' + all + ' KB',
+  build: 'Compiling WebAssembly…',
+  nogl: 'This browser has WebGL turned off, so the game cannot start.',
+  fail: 'The game could not be loaded: ',
+  turn: ['Turn your phone sideways to play.', 'Drag your finger to move the ship.'],
+};
+document.documentElement.lang = ES ? 'es' : 'en';
+document.getElementById('msg').textContent = SAY.load;
+document.getElementById('turn').append(SAY.turn[0], document.createElement('br'), SAY.turn[1]);
+// Sonido: todo pasa por un compresor (nada satura) y se calla cuando la pestaña no se ve.
+{
+  const Base = window.AudioContext || window.webkitAudioContext;
+  if (Base) {
+    const all = [];
+    window.AudioContext = class extends Base {
+      constructor(...a) {
+        super(...a);
+        this._out = this.createDynamicsCompressor();
+        this._out.threshold.value = -14;
+        this._out.ratio.value = 6;
+        this._out.connect(super.destination);
+        all.push(this);
+      }
+      get destination() { return this._out || super.destination; }
+    };
+    let slept = [];
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        slept = all.filter(c => c.state === 'running');
+        slept.forEach(c => c.suspend());
+      } else {
+        slept.forEach(c => c.resume());
+        slept = [];
+      }
+    });
+  }
+}
+</script>
+<script src="mq_js_bundle.js?v=84b22b8164"></script>
+<script>
+// La línea entre dos pilotos: la sala de quienes tienen el juego abierto ahora mismo. Cada quien
+// publica su último paquete (`p`) y, mientras busca con quién volar, su saludo (`h`). Si algo se
+// pierde no importa: el juego lo vuelve a mandar.
+const SALA = (() => {
+  const HELLO = 0;
+  let state = 1;                 // 1 abriendo, 2 abierta, 3 desde aquí no se puede, 4 esta página no tiene
+  let put = null;                // cómo se publica
+  let opened = false;
+  let again = 0;
+  let ids = 1;
+  const inbox = [];              // [de quién, bytes]
+  const seen = new Map();        // quién → lo último que se le oyó
+  const pack = b => { let t = ''; for (const c of b) t += String.fromCharCode(c); return btoa(t); };
+  const open = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  const queue = (n, text) => {
+    try { inbox.push([n, open(text)]); } catch { return; }
+    if (inbox.length > 400) inbox.shift();
+  };
+  const hear = (who, got) => {
+    let r = seen.get(who);
+    if (!r) seen.set(who, r = { n: ids++, h: null, p: null });
+    for (const k of ['h', 'p']) {
+      const v = got[k];
+      const good = typeof v === 'string' && v.length < 3000;
+      if (good && v !== r[k]) queue(r.n, v);
+      if (good || k === 'h') r[k] = good ? v : null;
+    }
+  };
+  async function start() {
+    if (opened) return;
+    opened = true;
+    let room = null;
+    try { room = window.claude && window.claude.use ? await window.claude.use('room') : null; } catch { room = null; }
+    if (room) {
+      const dead = () => { state = 3; put = null; };
+      put = patch => { room.presence(patch).catch(() => {}); };
+      room.onConnection(on => { state = on ? 2 : 1; }, dead);
+      room.onPeers(({ joined, updated, left }) => {
+        for (const q of [...joined, ...updated]) if (!q.sameTab && q.kind === 'viewer') hear(q.peer, q.presence);
+        for (const q of left) seen.delete(q.peer);
+      }, dead);
+      if (room.connected()) state = 2;
+    } else if (!window.claude && window.BroadcastChannel && /^(localhost|127\.)/.test(location.hostname)) {
+      // para probar en esta misma computadora: entre dos ventanas del mismo navegador
+      const air = new BroadcastChannel('pulso-travesia');
+      const me = Math.random().toString(36).slice(2);
+      const mine = { h: null, p: null };
+      put = patch => { Object.assign(mine, patch); air.postMessage({ me, ...mine }); };
+      air.onmessage = e => hear(e.data.me, e.data);
+      state = 2;
+    } else {
+      // 4: la página pública, donde nadie lleva los mensajes
+      state = window.claude ? 3 : 4;
+    }
+  }
+  return {
+    start,
+    state: () => state,
+    send(bytes) {
+      if (!put || state !== 2) return;
+      const text = pack(bytes);
+      put(bytes[3] === HELLO ? { h: text } : { p: text, h: null });
+    },
+    close() { if (put) put({ h: null }); },
+    next() {
+      // un saludo que no cambia no se vuelve a anunciar solo: se repite mientras siga ahí
+      const now = performance.now();
+      if (now - again > 900) {
+        again = now;
+        for (const r of seen.values()) if (r.h) queue(r.n, r.h);
+      }
+      return inbox.shift();
+    },
+  };
+})();
+miniquad_add_plugin({
+  name: 'pulso',
+  version: 2,
+  register_plugin: io => {
+    const mem = (ptr, len) => new Uint8Array(wasm_memory.buffer, ptr, len);
+    io.env.pulso_es = () => (ES ? 1 : 0);
+    io.env.pulso_touch = () => (matchMedia('(pointer: coarse)').matches ? 1 : 0);
+    io.env.pulso_dice = () => Math.random();
+    io.env.pulso_room_open = () => { SALA.start(); };
+    io.env.pulso_room_close = () => { SALA.close(); };
+    io.env.pulso_room_state = () => SALA.state();
+    io.env.pulso_room_send = (ptr, len) => { SALA.send(mem(ptr, len).slice()); };
+    io.env.pulso_room_recv = (ptr, cap) => {
+      const m = SALA.next();
+      if (!m || m[1].length + 4 > cap) return 0;
+      new DataView(wasm_memory.buffer).setUint32(ptr, m[0], true);
+      mem(ptr + 4, m[1].length).set(m[1]);
+      return m[1].length + 4;
+    };
+  },
+});
+{
+  const msg = document.getElementById('msg');
+  const bar = document.querySelector('#bar i');
+  const cv = document.getElementById('glcanvas');
+  const overlay = document.getElementById('load');
+  cv.addEventListener('mousedown', () => cv.focus());
+
+  const PESO = 4122089; // lo que mide el motor (lo pone al día buildall.sh)
+
+  async function grab(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    // si viene comprimido, la cabecera dice cuánto pesa apretado y no cuánto va a salir
+    const total = (!r.headers.get('content-encoding') && +r.headers.get('content-length')) || PESO;
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      bar.style.width = Math.min(100, got / total * 100) + '%';
+      msg.textContent = SAY.part(Math.round(got / 1024), Math.round(total / 1024));
+    }
+    const buf = new Uint8Array(got);
+    let o = 0;
+    for (const c of chunks) { buf.set(c, o); o += c.length; }
+    return buf.buffer;
+  }
+
+  if (!document.createElement('canvas').getContext('webgl')) {
+    msg.textContent = SAY.nogl;
+  } else {
+    grab('pulso_travesia.wasm?v=84b22b8164').then(buf => {
+      bar.style.width = '100%';
+      msg.textContent = SAY.build;
+      // El cargador de macroquad usa compileStreaming: le damos el binario ya descargado
+      const realFetch = window.fetch;
+      window.fetch = () => Promise.resolve(new Response(buf, { headers: { 'Content-Type': 'application/wasm' } }));
+      try { load('pulso_travesia.wasm'); } finally { window.fetch = realFetch; }
+      const t = setInterval(() => {
+        if (typeof wasm_exports !== 'undefined' && wasm_exports) {
+          clearInterval(t);
+          setTimeout(() => { overlay.remove(); cv.focus(); }, 120);
+          if (navigator.serviceWorker) setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 1500);
+        }
+      }, 50);
+    }).catch(e => { msg.textContent = SAY.fail + e.message; });
+  }
+}
+</script>
+</body>
+</html>

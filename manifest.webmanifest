@@ -1,0 +1,29 @@
+{
+ "name": "Pulso Pixel: Travesía",
+ "short_name": "Travesía",
+ "description": "Juego de naves en pixel art. Cada partida es distinta y el último jefe aprende de ti. Se abre en el navegador, sin instalar nada.",
+ "lang": "es",
+ "start_url": "./",
+ "scope": "./",
+ "id": "./",
+ "display": "fullscreen",
+ "display_override": [
+  "fullscreen",
+  "standalone"
+ ],
+ "orientation": "landscape",
+ "background_color": "#181425",
+ "theme_color": "#181425",
+ "icons": [
+  {
+   "src": "icono-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icono-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
