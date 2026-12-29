@@ -317,6 +317,22 @@ fn system() -> bool {
     unsafe { pulso_es() != 0 }
 }
 
+/// ¿Este aparato se maneja con el dedo? Lo dice la página; las apps del teléfono siempre.
+pub fn by_finger() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        #[link(wasm_import_module = "env")]
+        extern "C" {
+            fn pulso_touch() -> i32;
+        }
+        unsafe { pulso_touch() != 0 }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        cfg!(target_os = "ios")
+    }
+}
+
 /// El cargador de la página pide esta versión para saber que el complemento se usa.
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]

@@ -8,7 +8,7 @@
 <style>
 :root{color-scheme:dark}
 html,body{margin:0;height:100%;background:#05030c;overflow:hidden}
-canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;outline:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;outline:none;touch-action:none}
 #load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;color:#e8f4ff;font:600 15px/1.45 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;text-align:center;background:#181425}
 #load h1 small{display:block;font-size:.5em;color:#feae34;text-shadow:2px 2px 0 #9e2835;margin-top:6px}#load h1{margin:0;font-size:clamp(34px,7vw,52px);line-height:1.05;letter-spacing:.02em;color:#fff;text-shadow:3px 3px 0 #b55088,6px 6px 0 #68386c}
 #bar{width:min(320px,70vw);height:4px;background:#3a4466;overflow:hidden}
@@ -34,14 +34,14 @@ var register_plugin; // el bundle de macroquad la asigna sin declararla
 const ES = /^es\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '');
 const SAY = ES ? {
   load: 'Cargando el motor (Rust → WebAssembly)…',
-  part: (kb, all) => 'Cargando el motor… ' + kb + ' KB' + (all ? ' de ' + all + ' KB' : ''),
+  part: (kb, all) => 'Cargando el motor… ' + kb + ' KB de ' + all + ' KB',
   build: 'Compilando WebAssembly…',
   nogl: 'Este navegador no tiene WebGL activado, así que el juego no puede arrancar.',
   fail: 'No se pudo cargar el juego: ',
   turn: ['Gira el teléfono a lo horizontal para jugar.', 'Arrastra el dedo para mover la nave.'],
 } : {
   load: 'Loading the engine (Rust → WebAssembly)…',
-  part: (kb, all) => 'Loading the engine… ' + kb + ' KB' + (all ? ' of ' + all + ' KB' : ''),
+  part: (kb, all) => 'Loading the engine… ' + kb + ' KB of ' + all + ' KB',
   build: 'Compiling WebAssembly…',
   nogl: 'This browser has WebGL turned off, so the game cannot start.',
   fail: 'The game could not be loaded: ',
@@ -86,7 +86,7 @@ document.getElementById('turn').append(SAY.turn[0], document.createElement('br')
 // pierde no importa: el juego lo vuelve a mandar.
 const SALA = (() => {
   const HELLO = 0;
-  let state = 1;                 // 1 abriendo, 2 abierta, 3 desde aquí no se puede
+  let state = 1;                 // 1 abriendo, 2 abierta, 3 desde aquí no se puede, 4 esta página no tiene
   let put = null;                // cómo se publica
   let opened = false;
   let again = 0;
@@ -123,8 +123,8 @@ const SALA = (() => {
         for (const q of left) seen.delete(q.peer);
       }, dead);
       if (room.connected()) state = 2;
-    } else if (!window.claude && window.BroadcastChannel) {
-      // fuera de Claude: entre dos ventanas del mismo navegador
+    } else if (!window.claude && window.BroadcastChannel && /^(localhost|127\.)/.test(location.hostname)) {
+      // para probar en esta misma computadora: entre dos ventanas del mismo navegador
       const air = new BroadcastChannel('pulso-travesia');
       const me = Math.random().toString(36).slice(2);
       const mine = { h: null, p: null };
@@ -132,7 +132,8 @@ const SALA = (() => {
       air.onmessage = e => hear(e.data.me, e.data);
       state = 2;
     } else {
-      state = 3;
+      // 4: la página pública, donde nadie lleva los mensajes
+      state = window.claude ? 3 : 4;
     }
   }
   return {
@@ -161,6 +162,7 @@ miniquad_add_plugin({
   register_plugin: io => {
     const mem = (ptr, len) => new Uint8Array(wasm_memory.buffer, ptr, len);
     io.env.pulso_es = () => (ES ? 1 : 0);
+    io.env.pulso_touch = () => (matchMedia('(pointer: coarse)').matches ? 1 : 0);
     io.env.pulso_dice = () => Math.random();
     io.env.pulso_room_open = () => { SALA.start(); };
     io.env.pulso_room_close = () => { SALA.close(); };
@@ -182,10 +184,13 @@ miniquad_add_plugin({
   const overlay = document.getElementById('load');
   cv.addEventListener('mousedown', () => cv.focus());
 
+  const PESO = 4122089; // lo que mide el motor (lo pone al día buildall.sh)
+
   async function grab(url) {
     const r = await fetch(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const total = +r.headers.get('content-length') || 0;
+    // si viene comprimido, la cabecera dice cuánto pesa apretado y no cuánto va a salir
+    const total = (!r.headers.get('content-encoding') && +r.headers.get('content-length')) || PESO;
     const reader = r.body.getReader();
     const chunks = [];
     let got = 0;
@@ -194,8 +199,8 @@ miniquad_add_plugin({
       if (done) break;
       chunks.push(value);
       got += value.length;
-      bar.style.width = (total ? got / total * 100 : Math.min(95, got / 8000)) + '%';
-      msg.textContent = SAY.part(Math.round(got / 1024), total && Math.round(total / 1024));
+      bar.style.width = Math.min(100, got / total * 100) + '%';
+      msg.textContent = SAY.part(Math.round(got / 1024), Math.round(total / 1024));
     }
     const buf = new Uint8Array(got);
     let o = 0;

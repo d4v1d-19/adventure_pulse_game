@@ -1128,7 +1128,7 @@ impl Game {
             title_zone: 0,
             title_t: 0.0,
             pad: Pad {
-                enabled: cfg!(target_os = "ios")
+                enabled: crate::idioma::by_finger()
                     || option_env!("PULSO_TOUCH").is_some()
                     || DEBUG && std::env::var("PULSO_DEDO").is_ok(),
                 ..Default::default()

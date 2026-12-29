@@ -4,6 +4,8 @@ Juego de naves en pixel art, hecho en Rust con macroquad. Corre en iPhone, iPad,
 navegador. Cada partida es nueva: no se guarda progreso, y buena parte de lo que ves se construye con
 lo que haces. Sale en español si el aparato está en español, y en inglés en los demás.
 
+### ▶ [Jugar ahora en el navegador](https://d4v1d-19.github.io/adventure_pulse_game/)
+
 | | |
 |---|---|
 | ![El duelo en la bahía](capturas/duelo.jpg) | ![La Hidra](capturas/hidra.jpg) |
@@ -26,7 +28,12 @@ sistema avisa que el juego no está firmado: el `LEEME.txt` que viene adentro di
 Con un Apple ID gratuito la app deja de abrir a los 7 días; para renovarla se conecta y se presiona ▶
 otra vez. Los demás detalles están en [`iphone/LEEME.txt`](iphone/LEEME.txt).
 
-**Navegador.** Desde la carpeta del repositorio:
+**Navegador.** Abre <https://d4v1d-19.github.io/adventure_pulse_game/> en la computadora o en el
+teléfono acostado. En el iPhone, desde Safari, *Compartir → Agregar a inicio* lo deja con su icono y a
+pantalla completa, sin Mac y sin los 7 días. Después de abrirlo una vez con internet, también abre sin
+conexión. La página sale de la rama `gh-pages`.
+
+Para correrlo desde tu copia, en la carpeta del repositorio:
 
 ```sh
 python3 -m http.server -d web 8000
@@ -35,8 +42,8 @@ python3 -m http.server -d web 8000
 y abre <http://localhost:8000>.
 
 **Entre dos.** Dos aparatos en el mismo WiFi, en cualquier combinación de iPhone, iPad, Windows y Mac,
-con la misma versión del juego. La web no se mezcla con las apps, y abierta desde aquí se juega a
-solas o con el compañero automático (CON UN ROBOT).
+con la misma versión del juego. La web no se mezcla con las apps: en la página se juega a solas o con
+el compañero automático (CON UN ROBOT).
 
 ## Controles
 

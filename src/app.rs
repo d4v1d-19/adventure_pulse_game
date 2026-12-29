@@ -106,6 +106,7 @@ pub async fn run() {
     let mut targets: Option<Targets> = None;
     let mut game = Game::new(light_tex.clone());
     game.ritmo.force = DEBUG && std::env::var("PULSO_AHORRO").is_ok();
+    let clean = DEBUG && std::env::var("PULSO_LIMPIO").is_ok();
     let (mut show_panel, mut bloom_on, mut lit_on, mut pal_on) = (false, true, true, false);
     let mut fps = 60.0f32;
     let mut last_mouse: Option<Vec2> = None;
@@ -197,6 +198,10 @@ pub async fn run() {
         }
         // toques: el primer dedo arrastra la nave; el segundo suelta el Pulso
         game.pad.pause = false;
+        // una tableta que en realidad se maneja con ratón
+        if cfg!(target_arch = "wasm32") && is_mouse_button_pressed(MouseButton::Left) && touches().is_empty() {
+            game.pad.enabled = false;
+        }
         for t in touches() {
             let v = (t.position / dpi - off) * dpi / scale;
             game.pad.enabled = true;
@@ -859,7 +864,10 @@ pub async fn run() {
             mute,
         };
         atlas.light(None, game.time);
-        game.draw_ui(&atlas, &txt, &mats, &info);
+        // para sacar fotos sin letreros: PULSO_LIMPIO=1
+        if !(DEBUG && clean) {
+            game.draw_ui(&atlas, &txt, &mats, &info);
+        }
         gl_use_default_material();
 
         perfil.mark("interfaz");

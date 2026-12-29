@@ -414,6 +414,7 @@ impl Game {
 
         text_c("TRAVESÍA ENTRE DOS", cx, r.y + 22.0, 16, pal(19));
         let peer = d.wire.peer.as_ref();
+        let alone = peer.is_none() && d.wire.status() == Status::Alone;
         let (say, c) = self.sala_status(s, d);
         for (i, l) in crate::dibujo_mente::wrap(txt, say, r.w - 20.0)
             .iter()
@@ -488,6 +489,10 @@ impl Game {
                     );
                 }
             }
+        } else if alone {
+            // aquí no hay a quién buscar: el robot ya está en su muelle, con el motor apagado
+            atlas.draw_big(MATE_ID, to, std::f32::consts::PI, 2.0, Color::new(1.0, 1.0, 1.0, 0.8));
+            text_c("ROBOT", to.x, b.y + b.h - 6.0, 8, alpha(pal(10), 0.8));
         } else {
             // un radar que da vueltas
             let c0 = vec2(to.x, b.y + 34.0);
@@ -582,7 +587,10 @@ impl Game {
         for (h, q) in self.sala_hits() {
             match h {
                 Hit::Back => button(q, "VOLVER", pal(21), false),
-                Hit::Solo => button(q, "CON UN ROBOT", pal(28), false),
+                Hit::Solo => {
+                    let beat = alone && (t * 3.0).fract() < 0.6;
+                    button(q, "CON UN ROBOT", if beat { pal(12) } else { pal(28) }, false);
+                }
                 Hit::Code => button(q, "CON CÓDIGO", pal(20), false),
                 Hit::Ready => {
                     let beat = (t * 3.0).fract() < 0.6;
@@ -609,6 +617,7 @@ impl Game {
         }
         match d.wire.status() {
             Status::Opening => ("ABRIENDO LA LÍNEA", pal(21)),
+            Status::Alone => ("AQUÍ VUELAS CON UN ROBOT. CON OTRA PERSONA, EN LAS APPS", pal(10)),
             Status::Unavailable if web => (
                 "AQUÍ NO HAY LÍNEA: ABRE EL JUEGO DENTRO DE CLAUDE, CON TU CUENTA",
                 pal(8),

@@ -39,6 +39,9 @@ pub enum Status {
     Denied,
     /// Desde aquí no se puede.
     Unavailable,
+    /// La página pública: ahí no hay quien lleve los mensajes.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Alone,
 }
 
 /// Azar del sistema. El reloj no alcanza para bautizar una conexión: dos aparatos que abran el juego
@@ -973,6 +976,7 @@ pub mod sala {
             match unsafe { pulso_room_state() } {
                 2 => Status::Open,
                 3 => Status::Unavailable,
+                4 => Status::Alone,
                 _ => Status::Opening,
             }
         }
