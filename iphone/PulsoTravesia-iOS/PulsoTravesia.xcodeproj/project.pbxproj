@@ -1,0 +1,337 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		60EADC71F07B3781D8EC58E1 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = C73AB051E42654A4AC059041 /* main.m */; };
+		1D6796C99A66793F8FCADA5D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CFD66E0D0B364F096777D226 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F35CCA2E41B53886ED1AED40 /* PulsoTravesia.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PulsoTravesia.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C73AB051E42654A4AC059041 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		CFD66E0D0B364F096777D226 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C2DBD1890E5E48FE3CFE4D1F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		2DEDD315E323EA6338AAB6F9 /* libpulso_travesia.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "libpulso_travesia.a (iPhone)"; path = ios/libpulso_travesia.a; sourceTree = "<group>"; };
+		A206AA59F51ACDADD63105B3 /* libpulso_travesia.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "libpulso_travesia.a (simulador)"; path = sim/libpulso_travesia.a; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F2878BCC7EBD56EF7109548E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		DF9E3B53A7734E3D22997AED = {
+			isa = PBXGroup;
+			children = (
+				2323DEF7110CA9FD40634548 /* PulsoTravesia */,
+				AAC20FD081B171973DFC2067 /* rust */,
+				7B6950DF2A8730452E2CD220 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		2323DEF7110CA9FD40634548 /* PulsoTravesia */ = {
+			isa = PBXGroup;
+			children = (
+				C73AB051E42654A4AC059041 /* main.m */,
+				CFD66E0D0B364F096777D226 /* Assets.xcassets */,
+				C2DBD1890E5E48FE3CFE4D1F /* Info.plist */,
+			);
+			path = PulsoTravesia;
+			sourceTree = "<group>";
+		};
+		AAC20FD081B171973DFC2067 /* rust */ = {
+			isa = PBXGroup;
+			children = (
+				2DEDD315E323EA6338AAB6F9 /* libpulso_travesia.a */,
+				A206AA59F51ACDADD63105B3 /* libpulso_travesia.a */,
+			);
+			path = rust;
+			sourceTree = "<group>";
+		};
+		7B6950DF2A8730452E2CD220 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F35CCA2E41B53886ED1AED40 /* PulsoTravesia.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6CA969CCD719FD79E54C41F2 /* PulsoTravesia */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 90C09E5740474138296677C2 /* Build configuration list for PBXNativeTarget "PulsoTravesia" */;
+			buildPhases = (
+				4F310E296B5134E59BFCD4EA /* Sources */,
+				F2878BCC7EBD56EF7109548E /* Frameworks */,
+				C59381A77D0A693AAE3A2278 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PulsoTravesia;
+			productName = PulsoTravesia;
+			productReference = F35CCA2E41B53886ED1AED40 /* PulsoTravesia.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8CA9236506B5D36B12DE6FA7 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					6CA969CCD719FD79E54C41F2 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 6247D17A8F7592A5CFB0AE4C /* Build configuration list for PBXProject "PulsoTravesia" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = es;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				es,
+				Base,
+			);
+			mainGroup = DF9E3B53A7734E3D22997AED;
+			productRefGroup = 7B6950DF2A8730452E2CD220 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6CA969CCD719FD79E54C41F2 /* PulsoTravesia */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C59381A77D0A693AAE3A2278 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D6796C99A66793F8FCADA5D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4F310E296B5134E59BFCD4EA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				60EADC71F07B3781D8EC58E1 /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		139DCFE8DD21D8BBA2B3E718 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				ONLY_ACTIVE_ARCH = YES;
+				COPY_PHASE_STRIP = NO;
+			};
+			name = Debug;
+		};
+		DC490D41AFC7C22492D5AB06 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				VALIDATE_PRODUCT = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				COPY_PHASE_STRIP = NO;
+			};
+			name = Release;
+		};
+		5266432A4BE39BACD4DE128A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PulsoTravesia/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/rust/ios",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/rust/sim",
+				);
+				MARKETING_VERSION = 5.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lpulso_travesia",
+					"-framework",
+					UIKit,
+					"-framework",
+					GLKit,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Foundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					ImageIO,
+					"-framework",
+					Metal,
+					"-framework",
+					MetalKit,
+					"-framework",
+					Vision,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					AVFoundation,
+					"-lobjc",
+					"-liconv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.pulso.travesia.dmkgww;
+				PRODUCT_NAME = PulsoTravesia;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		46CAFAF673707DC3814132A8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PulsoTravesia/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/rust/ios",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/rust/sim",
+				);
+				MARKETING_VERSION = 5.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lpulso_travesia",
+					"-framework",
+					UIKit,
+					"-framework",
+					GLKit,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Foundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					ImageIO,
+					"-framework",
+					Metal,
+					"-framework",
+					MetalKit,
+					"-framework",
+					Vision,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					AVFoundation,
+					"-lobjc",
+					"-liconv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.pulso.travesia.dmkgww;
+				PRODUCT_NAME = PulsoTravesia;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6247D17A8F7592A5CFB0AE4C /* Build configuration list for PBXProject "PulsoTravesia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				139DCFE8DD21D8BBA2B3E718 /* Debug */,
+				DC490D41AFC7C22492D5AB06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		90C09E5740474138296677C2 /* Build configuration list for PBXNativeTarget "PulsoTravesia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5266432A4BE39BACD4DE128A /* Debug */,
+				46CAFAF673707DC3814132A8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 8CA9236506B5D36B12DE6FA7 /* Project object */;
+}

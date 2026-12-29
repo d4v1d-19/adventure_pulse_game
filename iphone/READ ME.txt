@@ -1,0 +1,56 @@
+PULSO PIXEL: TRAVESÍA - FOR IPHONE
+==================================
+
+The game shows up in Spanish if the iPhone is in Spanish, and in English in any other language.
+You can switch with the ES | EN button on the title screen, in the pause screen and at the end.
+
+INSTALL (you need a Mac with Xcode)
+1. Open PulsoTravesia-iOS/PulsoTravesia.xcodeproj (double click).
+2. Click the "PulsoTravesia" project (blue icon), then the "PulsoTravesia" target, then the
+   "Signing & Capabilities" tab, and choose your Apple ID under "Team".
+3. Connect the iPhone and pick it at the top as the destination.
+4. Press the play button (Cmd+R).
+
+The iPhone needs iOS 15 or newer and Developer Mode turned on (Settings, Privacy & Security). The
+first time you also have to trust your account in Settings, General, VPN & Device Management.
+With a free Apple ID the app stops opening after 7 days: connect the iPhone and press play again.
+
+HOW TO PLAY
+- Drag your finger anywhere: the ship moves as much as your finger does.
+- The ship shoots by itself. Only the white dot at its center takes damage.
+- Graze bullets to charge the PULSE. When it is full, tap with a second finger to release it.
+- Beat a boss to earn its power: tap its icon, bottom right, when it is full.
+- Capsules are timed power-ups. Cards last the whole run. Sparks buy things.
+- Big ships fly with their core shut: tear off half of their pieces to reach it. Meanwhile they
+  study you. If they finish, they rebuild against you and send what they learned to the Heart.
+- The Heart opens when its file on you is full: between the seventh and the ninth stage.
+- Golden bullets break your shield and still hit. Hull thieves steal one with a claw: bring them
+  down before they leave and you get it back.
+- The Hunt: with plenty of armor, when your shield breaks everyone goes for you for ten seconds. If
+  nothing hits you, the shield comes back right away.
+- Nothing is saved: every run is new.
+
+PLAYING AS TWO
+Each player on their own device: two iPhones, two computers, or one of each.
+1. Join the same WiFi.
+2. On the title screen, both of you tap TWO PLAYERS. The first time, the iPhone asks if the game can find
+   devices on your local network: allow it. You can change it later in Settings, Privacy & Security,
+   Local Network.
+3. When you see each other, both of you tap LET'S GO!
+If you do not find each other, tap WITH A CODE and read out your four letters. Guest networks keep
+devices apart: share the internet from a phone instead. Nobody around? WITH A ROBOT lets you try it
+with an automatic partner. Both devices need the same version of the game (5.1).
+
+Each of you flies on your own screen, but what happens on one changes the other:
+- What gets past you falls on your partner: ships that leave on your left enter their screen.
+- Your Pulse is for them. It bursts in their world, and theirs in yours: ask for it.
+- GATES: your wall opens at the height your partner is flying, and theirs at yours.
+- FLYING BLIND: only your partner sees your lasers, and you see theirs. Tell them the safe lane by tapping it.
+- PADLOCKS: they hold the key to your guardian and you hold the key to theirs.
+- THE TRAVELING CORE goes from one screen to the other. Send it back with your ship.
+- THE CANNON: they aim yours with their height, and you aim theirs.
+- THE LIGHTHOUSE: the lights go out and your partner's ship is the only thing that lights your screen.
+- If you fall, your pod shows up in their world: they have to stay next to it to pull you out. If
+  both of you fall, it is over.
+- Bosses split in two halves, one each, and they have to fall together.
+- The Heart knows you both. The last beat belongs to the two of you: release the Pulse together.

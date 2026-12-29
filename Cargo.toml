@@ -1,0 +1,31 @@
+[package]
+name = "pulso_travesia"
+version = "5.1.0"
+edition = "2021"
+description = "Shooter de desplazamiento en pixel art: escenarios, eventos, jefes y rutas al azar (Rust + macroquad)"
+
+[dependencies]
+macroquad = "0.4"
+fontdue = "0.9"
+quad-snd = { path = "vendor/quad-snd" }
+
+# macroquad 0.4.16 con dos cambios (están en vendor/LEEME.md)
+[patch.crates-io]
+macroquad = { path = "vendor/macroquad" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# En modo debug, optimiza las dependencias para que el juego corra fluido igual
+[profile.dev.package."*"]
+opt-level = 3
+
+# Para las partidas largas de prueba: rápido, pero con todas las comprobaciones encendidas
+[profile.soak]
+inherits = "dev"
+opt-level = 2
+debug = 1

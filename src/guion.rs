@@ -1,0 +1,128 @@
+//! Para pruebas: partidas que salen siempre iguales, con órdenes y fotos en cuadros exactos.
+//!
+//! `PULSO_SEMILLA=7` fija el azar y el reloj; `PULSO_GUION="salta@60 mata@900 foto@1200 fin@1201"`
+//! da órdenes en esos cuadros (30 por segundo) y `PULSO_FOTOS=/tmp/a` dice dónde se guardan.
+
+use crate::gfx::DEBUG;
+use crate::juego::Game;
+use macroquad::prelude::*;
+
+pub fn seed() -> Option<u64> {
+    DEBUG
+        .then(|| std::env::var("PULSO_SEMILLA").ok()?.parse().ok())
+        .flatten()
+}
+
+#[derive(Default)]
+pub struct Guion {
+    list: Vec<(u32, String)>,
+    pub n: u32,
+    shot: Option<String>,
+    /// Una foto cada tantos cuadros (0: ninguna).
+    every: u32,
+    /// Lo mismo para el compañero del ensayo.
+    pub mate: bool,
+}
+
+impl Guion {
+    pub fn new() -> Guion {
+        let s = if DEBUG {
+            std::env::var("PULSO_GUION").unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Guion {
+            list: s
+                .split_whitespace()
+                .filter_map(|w| {
+                    let (what, at) = w.split_once('@')?;
+                    Some((at.parse().ok()?, what.to_string()))
+                })
+                .collect(),
+            n: 0,
+            shot: None,
+            every: 0,
+            mate: false,
+        }
+    }
+
+    /// Antes de simular el cuadro.
+    pub fn step(&mut self, g: &mut Game) {
+        if !DEBUG {
+            return;
+        }
+        self.n += 1;
+        let photo = |at: u32| {
+            let base = std::env::var("PULSO_FOTOS").unwrap_or("/tmp/foto".into());
+            Some(format!("{base}_{at}.png"))
+        };
+        for (at, what) in &self.list {
+            if *at != self.n {
+                continue;
+            }
+            let (w, arg) = what.split_once(':').unwrap_or((what, ""));
+            match w {
+                "salta" => {
+                    g.debug_skip();
+                    self.mate = true;
+                }
+                "mata" => g.debug_kill_boss(),
+                "muere" => g.debug_die(),
+                "zona" => {
+                    if let Some(z) = crate::bot::zone_called(arg) {
+                        g.debug_zone(z);
+                    }
+                }
+                "mundo" => {
+                    use crate::grieta::WORLDS;
+                    g.events.clear();
+                    g.foes.clear();
+                    g.debug_rift(WORLDS[arg.parse::<usize>().unwrap_or(0) % WORLDS.len()]);
+                }
+                "choque" => {
+                    if let Some(d) = &mut g.rift.duel {
+                        d.debug_clash();
+                    }
+                }
+                "onda" => {
+                    let c = g.bounds * 0.5;
+                    g.push_wave(c, 3.0, 300.0);
+                }
+                "invencible" => g.invuln = 9999.0,
+                "pausa" => g.paused = !g.paused,
+                "agarra" => {
+                    if let Some(d) = &mut g.rift.duel {
+                        d.debug_hold();
+                    }
+                }
+                "poder" => {
+                    use crate::definitivas::ULTS;
+                    g.run.ult = Some(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()]);
+                    g.run.ult_lv = 1;
+                    g.run.ult_charge = 1.0;
+                    g.cast_ult();
+                }
+                "cartas" => {
+                    // las tres que siguen a la que se diga
+                    use crate::definitivas::ULTS;
+                    g.run.ult = Some(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()]);
+                    g.debug_powers();
+                }
+                "foto" => self.shot = photo(*at),
+                "cada" => self.every = arg.parse().unwrap_or(0),
+                "fin" => std::process::exit(0),
+                _ => eprintln!("guion: no sé qué es {what}"),
+            }
+        }
+        if self.every > 0 && self.n.is_multiple_of(self.every) {
+            self.shot = photo(self.n);
+        }
+    }
+
+    /// Con el cuadro ya dibujado.
+    pub fn shoot(&mut self) {
+        if let Some(f) = self.shot.take() {
+            get_screen_data().export_png(&f);
+        }
+    }
+}

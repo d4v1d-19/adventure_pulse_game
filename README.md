@@ -1,0 +1,382 @@
+# Pulso Pixel: Travesía
+
+Juego de naves en pixel art, hecho en Rust con macroquad. Corre en iPhone, iPad, Windows, Mac y en el
+navegador. Cada partida es nueva: no se guarda progreso, y buena parte de lo que ves se construye con
+lo que haces. Sale en español si el aparato está en español, y en inglés en los demás.
+
+| | |
+|---|---|
+| ![El duelo en la bahía](capturas/duelo.jpg) | ![La Hidra](capturas/hidra.jpg) |
+| ![La Excavadora sale de un asteroide](capturas/excavadora.jpg) | ![El Leviatán](capturas/leviatan.jpg) |
+| ![El Prisma rompe el cielo](capturas/prisma.jpg) | ![El Corazón](capturas/corazon.jpg) |
+
+## Cómo jugarlo
+
+**Windows y Mac.** Baja [`Pulso-Travesia-PC.zip`](descargas/Pulso-Travesia-PC.zip), descomprímelo y abre
+el juego; no se instala. Windows tiene que ser de 64 bits y la Mac de chip Apple. La primera vez el
+sistema avisa que el juego no está firmado: el `LEEME.txt` que viene adentro dice cómo abrirlo.
+
+**iPhone y iPad.** Hace falta una Mac con Xcode. Rust no: las bibliotecas ya vienen compiladas.
+
+1. Clona este repositorio y abre `iphone/PulsoTravesia-iOS/PulsoTravesia.xcodeproj`.
+2. En *Signing & Capabilities* elige tu equipo. Si Xcode dice que el identificador no está disponible,
+   cámbialo por uno tuyo.
+3. Conecta el aparato, elígelo arriba y presiona ▶.
+
+Con un Apple ID gratuito la app deja de abrir a los 7 días; para renovarla se conecta y se presiona ▶
+otra vez. Los demás detalles están en [`iphone/LEEME.txt`](iphone/LEEME.txt).
+
+**Navegador.** Desde la carpeta del repositorio:
+
+```sh
+python3 -m http.server -d web 8000
+```
+
+y abre <http://localhost:8000>.
+
+**Entre dos.** Dos aparatos en el mismo WiFi, en cualquier combinación de iPhone, iPad, Windows y Mac,
+con la misma versión del juego. La web no se mezcla con las apps, y abierta desde aquí se juega a
+solas o con el compañero automático (CON UN ROBOT).
+
+## Controles
+
+| | Teléfono | Computadora |
+|---|---|---|
+| Mover | Arrastra el dedo en cualquier parte | WASD, flechas o arrastrar con el ratón |
+| Disparar | Dispara sola | Dispara sola |
+| Pulso (con la barra llena) | Segundo dedo o botón PULSO | Espacio o clic derecho |
+| Definitiva (con el círculo lleno) | Su icono, abajo a la derecha | E |
+| Elegir tarjeta | Tócala | Clic o 1, 2, 3 |
+| Pausa | Botón II | P o Esc |
+
+Solo el punto blanco del centro de la nave recibe daño. Pasar rozando las balas carga el Pulso.
+
+## Qué hay en cada carpeta
+
+| Carpeta | Qué tiene |
+|---|---|
+| `src/` | El juego, en Rust |
+| `assets/` | Los shaders, la letra y la tabla de textos en inglés |
+| `web/` | La versión para el navegador, ya compilada |
+| `iphone/` | El proyecto de Xcode, con las bibliotecas ya compiladas |
+| `descargas/` | Los ejecutables de Windows y Mac |
+| `vendor/` | Copias modificadas de dos bibliotecas (ver [`vendor/LEEME.md`](vendor/LEEME.md)) |
+| `capturas/` | Las imágenes de esta página |
+
+## El juego que se construye solo
+
+**El Corazón aprende de ti** (`src/mente.rs`). Mientras vuelas, una regresión lineal que se
+ajusta en vivo (mínimos cuadrados recursivos con olvido) aprende dos cosas: dónde vas a estar
+en 0,7 segundos y qué te cuesta más. Empieza de cero en cada partida y se nota:
+
+- te habla de lo que descubre («el 71% de las veces esquivas hacia abajo») y actúa en consecuencia;
+- dispara a donde vas a estar: verás tu propia silueta en rojo. Si cambias de idea, «¡LO ENGAÑASTE!»;
+- «TE LEE n%» abajo a la izquierda es cuánto mejor predice que suponer que te quedas quieto;
+- el director de oleadas elige lo que da justo la presión que toca, y aprieta si nadie te toca.
+
+**El expediente** (`src/expediente.rs`). Lo que el Corazón sabe de ti son ocho páginas (cómo
+esquivas, tu rincón, tu arma, lo que te pega, tu Pulso, tu definitiva, tus tarjetas y a dónde vas) y
+cada una se llena con algo medido en esa partida. Se ven junto a «TE LEE», en la pausa y al elegir
+ruta. Cuando cierra una página, algunas naves ya nacen sabiéndola. Con las ocho se abre el Corazón:
+nunca antes del séptimo escenario ni después del noveno.
+
+- Las naves medianas y grandes vuelan con el **núcleo cerrado** mientras conserven más de la mitad
+  de sus piezas. Lo que le pegues al núcleo se lo come el brazo que lo tapa.
+- Ese rato lo usan para **estudiarte**: proyectan tu silueta donde creen que vas a estar y revisan si
+  acertaron. Si terminan, se rearman contra ti y le mandan el dato al Corazón. Si las abres o las
+  tumbas antes, el dato se pierde y te llevas un premio.
+- Los jefes hechos de piezas se **rehacen** una vez, a medio núcleo, contra lo que más usas.
+- Todo jefe tiene un ritmo: por fuerte que vengas, la pelea alcanza a suceder. Una definitiva
+  sola le quita completo hasta un tercio de la vida.
+
+**Tanto casco** (`src/coraza.rs`). Con cascos de sobra y escudo, el Corazón contesta: balas doradas
+y lanzas doradas que rompen el escudo y además pegan, ladrones que te arrancan un casco con una garra
+(si los tumbas antes de que salgan, vuelve) y la cacería: cuando te rompen el escudo, van todos por ti
+diez segundos, y si nadie te da, el escudo vuelve en el acto. Quien va con lo justo no ve nada de esto. Y para quien no se deja tocar,
+la alerta: cinco ojos que se abren mientras nadie te da y se cierran con cada golpe. Con más ojos
+abiertos hay más naves y más rápidas, y también más chispas y más puntos. El tope son seis cascos.
+
+**El linaje** (`src/linaje.rs`). Tras cada jefe, las dos naves que más te costaron se cruzan: su
+cría hereda ramas de las dos, muta y vuelve en el siguiente escenario.
+
+**La forja** (`src/patron.rs`, `src/forja.rs`). Los ataques salen de una gramática que se llama a
+sí misma (repetir, juntar, encadenar, reflejar) y hay balas semilla que se parten en otras. Con
+eso se inventan jefes enteros y danzas de boyas. Los jefes conocidos llegan mutados o fundidos
+de a dos. Ningún acontecimiento se repite en una partida hasta que salieron todos.
+
+**Niveles dentro de niveles** (`src/dentro.rs`). El segundo escenario de cada vuelta termina con un
+COLOSO: su núcleo muestra tu propia partida en vivo. Rómpelo, entra, y adentro hay otra nave
+con otro nivel. Al fondo está la SEMILLA (tarjeta REGRESIÓN). La salida es un solo zoom.
+
+**Escenarios inventados** (`src/mundo.rs`). Desde el quinto, una ruta lleva a un lugar con
+terreno, colores, nombre, música y jefe generados, y con los eventos que más te cuestan.
+
+**Lugares que se abren más adelante.** La supernova y el agujero negro nunca salen de primeros:
+en las primeras rutas de cada vuelta se ve una carta con candado. La supernova se abre al vencer
+tres escenarios y el agujero negro al vencer cinco; desde ahí siguen en la mesa hasta que vayas.
+
+- *Supernova* (`src/nova.rs`, `src/pulsar.rs`). Bajas por las capas de una estrella que se está
+  muriendo, de hidrógeno a hierro, cada una más corta que la anterior. El hierro no arde: todo
+  se cae al centro, rebota y revienta contigo adentro. Lo que queda pelea: un púlsar, una
+  magnetar o dos estrellas de neutrones que terminan chocando.
+- *Agujero negro* (`src/hoyo.rs`, `src/maw.rs`). La vista desde el espacio se calcula rayo por
+  rayo: por eso el disco se dobla por encima de la sombra y un lado brilla más. Vuelas pegado al
+  borde, donde el tiempo se frena y las balas casi se congelan, hasta que el horizonte te traga y
+  el universo se queda del tamaño de una moneda. Adentro, acercarte al centro es ir al futuro y
+  alejarte es volver al pasado: las balas regresan por donde vinieron. Afuera pasan miles o
+  millones de años, y el linaje cría sin ti.
+
+**Las trampas son de todos** (`src/trampas.rs`). Láseres, rocas, cometas, rayos, llamaradas,
+plasma, prensas, soles, ondas de choque y agujeros también destrozan a los enemigos, pieza por
+pieza. Cada baja así te paga y encadena un multiplicador. Tus balas empujan las rocas, y hay
+tanques de combustible a la deriva que estallan con todo lo que tengan cerca. Las naves que caen
+en trampas tienen crías que aprenden a esquivarlas.
+
+**La cámara** (`src/camara.rs`). Cada escenario se ve primero desde el espacio y la cámara cae
+hasta tu nave. En los miradores se aleja y descubres que volabas sobre los restos de un
+gigante. Y uno de los dos primeros jefes de cada vuelta golpea la pantalla y acuesta el mundo:
+por un rato vuelas hacia arriba.
+
+**Realidades** (`src/grieta.rs`). En cada escenario se abre una grieta y el mundo de al lado se
+mete por la derecha: una guerra entre dos flotas (`guerra.rs`), una noche de estrellas fugaces
+donde se piden deseos (`deseos.rs`), un planeta donde el meteorito falló y hay dinosaurios y una
+montaña que camina (`dinos.rs`, `volkan.rs`), un mundo donde el jefe final eres tú (`trono.rs`),
+uno de tinta donde el tiempo solo camina si te mueves (`quieto.rs`), uno de luz donde tu estela
+encierra lo que rodea (`luz.rs`) y una ciudad donde dos gigantes se pelean contigo en medio
+(`duelo.rs`). Lo que pasa allá se queda allá: vuelves con el casco que traías.
+Si caes del otro lado, cae tu otro tú, y regresas a tu realidad con un casco menos y sin premio.
+
+**Duelo de titanes** (`src/duelo.rs`). La Hidra sale del mar frente a una ciudad de noche y la isla
+que tienes detrás se levanta: es Volkán, y esta vez pelea de tu lado. Tú cortas cabezas y él las
+quema. Si una lo muerde, haz que lo suelte; si se queda sin aguante, cae un rato y aguantas solo.
+Cuando los dos chorros se encuentran, tu fuego a las cabezas empuja el choque. La vida de la Hidra
+se calcula con lo que pegas de verdad, y el golpe que te iba a tirar lo para él, una sola vez. Sale
+desde la segunda grieta.
+
+**Las entradas** (`src/entrada.rs`). Primero se siente venir (tres segundos en los que algo cambia en
+el lugar) y luego llega cada quien a su manera: adentro de un asteroide que revienta, por enfrente de
+la cámara, detrás de una compuerta, de un salto por encima de ti, chocando con otro, armándose con la
+chatarra que atrae o quebrando el cielo como un vidrio. El Corazón late tres veces en lo oscuro, cada
+vez más cerca (`Game::heart_wakes`). Mientras entran no atacan ni se les puede pegar.
+
+**La fluidez** (`src/gfx.rs`, `src/ritmo.rs`). Con la cámara lejos, el suelo se calcula a un píxel por
+píxel del mundo y se copia; los efectos de pantalla solo se hacen cuando hay alguno, y lo que corre en
+cada píxel real de la pantalla es lo mínimo. La copia de macroquad que va en `vendor/` manda los
+vértices de una sola vez por tanda en lugar de una vez por llamada. Si aun así el aparato baja de 54
+cuadros por segundo durante unos segundos, ahorra solo: el fondo se calcula un cuadro sí y uno no y
+hay menos chispas a la vez. En la pausa se lee a cuántos cuadros por segundo va, si está ahorrando y
+en qué lugar costó más.
+
+**Lo que más te pega** (`src/flaqueza.rs`). Cada golpe queda anotado con su causa: láser, bala,
+roca, choque, muro, rayo... Cuando el Corazón está seguro de qué te cuesta más, se ensaña con
+eso. Si lo aguantas sin golpes un rato, lo dominas y te quedas con esa arma. En la pausa se ve
+la cuenta.
+
+**Habilidades definitivas** (`src/definitivas.rs`). Al vencer a un jefe te quedas con su poder: el
+reflector del Prisma, las cabezas de la Hidra, el dragón, el aliento de Volkán, el bosque de
+Gea, la supernova, el agujero negro, o uno de los tres que no son de nadie (tiempo congelado,
+tus otras versiones y la nave colosal). Se cargan pegando, derribando y rozando balas. Al vencer
+a otro jefe eliges: cambiar de poder o subir de nivel el que tienes.
+
+**El final** (`src/corazon.rs`, `src/reverso.rs`, `src/copia.rs`). El Corazón es siempre el último
+jefe y es el único que te conoce:
+
+1. Late tres veces a oscuras, cada vez más cerca, y te enseña tu expediente, las ocho páginas que fue llenando, y cuántas naves te estudiaron. Todo
+   está medido en esa partida.
+2. Su cuerpo se arma con los lugares que cruzaste y con las crías que más te costaron.
+3. Abierto, tiene tres cámaras. Su vida se cuenta en segundos de tu propio fuego, así que ninguna
+   ventaja lo vuelve un paseo. Si abusas de un arma le crece una coraza contra esa, que solo
+   rompe tu Pulso. Entre cámara y cámara te mete en un recuerdo, con los colores al revés.
+4. Baja un espejo. Tu reflejo te copia hasta que rompe el vidrio: es tu reverso, con tus mismas
+   tarjetas, tu manera de volar, su propio Pulso y tu definitiva.
+5. El último latido lo apagas tú. La vuelta termina saliendo por el punto blanco de tu nave.
+
+**Todo se dibuja con cuentas** (`src/criaturas.rs`, `src/suelos.rs`, `assets/`). Los jefes, las
+criaturas y los escenarios no son imágenes: cada uno es un programa para la tarjeta de video que
+calcula músculos, placas, luz y tramado píxel por píxel. Por eso se mueven sin deformarse.
+
+**El retrato** (`src/retrato.rs`). Al perder, tu partida se dibuja como un árbol: el tronco son tus
+subidas y bajadas, cada tarjeta una rama, cada golpe una cicatriz.
+
+## Cómo se juega
+
+- **Moverte:** arrastra el dedo (o el ratón) en cualquier parte. La nave se mueve lo
+  mismo que tu dedo, sin palanca. En teclado: WASD o flechas, Shift para precisión.
+- **Disparar:** la nave dispara sola.
+- **Recibir daño:** solo el punto blanco del centro de la nave cuenta.
+- **El Pulso:** pasar rozando las balas enemigas lo carga y sube el multiplicador.
+  Con la barra llena, un segundo dedo (o Espacio) suelta una onda que borra balas y
+  daña todo a su paso. No hay bombas guardadas: el Pulso se gana jugando al filo.
+- **La definitiva:** aparece al vencer al primer jefe. Se suelta tocando su icono, abajo a la
+  derecha (tecla E en la computadora), cuando el círculo está completo.
+
+## Ventajas
+
+**Con tiempo, en el tablero.** Las cápsulas con icono duran unos segundos (la barra bajo cada
+icono dice cuánto queda). Tomar otra igual suma tiempo. Las que tienen tres puntos van
+cambiando: tómala cuando muestre la que quieres.
+
+| | |
+|---|---|
+| Láser | rayo continuo que atraviesa todo |
+| Abanico · Ráfaga · Misiles | más balas, más cadencia, misiles que persiguen |
+| Tiempo lento · Fantasma | todo va lento menos tú · nada te toca, pero sigues rozando |
+| Espejo · Relámpago | devuelve las balas · rayos a los más cercanos |
+| Imán · Gemela | atraes el botín · una copia refleja tu vuelo |
+
+**Fijas, con tarjetas.** Duran toda la partida. Eliges una al empezar, una por cada jefe y una
+por cada élite. Con la del **Fénix** llevas alas de fuego y, si caes, renaces una vez: un ave
+enorme cruza la pantalla y quema las balas. Hay comunes, raras, épicas y **fusiones**: si tienes las dos tarjetas correctas
+aparece una carta dorada (por ejemplo Misiles + Metralla = Enjambre). La tarjeta que
+abre una fusión lo dice abajo. Con chispas puedes cambiar las tres por otras, llevarte una más
+o comprarle al mercader. Al terminar la partida todo vuelve a cero.
+
+**Pactos.** Desde la segunda vuelta, o cuando ya no quedan tarjetas, aparecen tratos con el
+Corazón: algo a tu favor y algo en contra. No se acaban. Los enemigos aguantan en proporción a
+la fuerza de tu nave, así que un mazo completo no convierte la partida en un paseo.
+
+## Enemigos modulares
+
+Cada nave es un árbol de piezas armado por recursión (`src/naves.rs`): si rompes una pieza se
+cae todo lo que colgaba de ella. Las clases nuevas usan piezas con trabajo propio:
+
+- **Lancero** apunta con una línea y dispara un rayo. **Mortero** suelta orbes lentos en abanico.
+- **Minador** siembra minas; si les disparas, dañan a los suyos.
+- **Médico** repara y repone piezas de las naves cercanas.
+- **Nido** fabrica drones. **Fortaleza** gira con escudos y placas.
+- **Hidra**: al romper el núcleo, cada rama se vuelve una nave nueva.
+- **Serpiente**: cadena larga con armas a los lados.
+- **Élites**: con nombre y uno o dos rasgos al azar (blindado, veloz, volátil, inmortal, con
+  escolta, voraz, fantasma). Guardan una tarjeta.
+
+## La travesía
+
+Eliges la ruta: al empezar y después de cada jefe se ofrecen dos escenarios, cada uno
+con un trato (más eventos y dos mejoras, jefe furioso que repara el casco, botín doble...).
+
+| Escenario | Terreno | Eventos | Jefe |
+|---|---|---|---|
+| Cinturón de Óxido | asteroides frente a un planeta con anillos | lluvia de rocas, mineros con láser, derrumbe, tren minero, cometas | La Excavadora: hay que arrancarle las placas para romper el taladro; luego embiste |
+| Nebulosa Coral | cueva con medusas gigantes | tormenta eléctrica, medusas, esporas, cardumen, corales que crecen por recursión | La Medusa: tentáculos recursivos; cortar un tramo se lleva lo que cuelga |
+| Estación Abandonada | un anillo roto sobre un planeta de noche | apagón, láseres de seguridad, compuertas, una nave que se ensambla en vivo, prensas | El Núcleo: tres anillos que giran protegen el ojo |
+| Mar de Cristal | cristales bajo la aurora | cristales que rebotan balas, prismas que se parten, resonancia, tu reflejo, cortina de agujas | El Prisma: se parte, se vuelve a armar y suelta un reflector de lado a lado; hay que esconderse detrás de un muro |
+| Corona Solar | la superficie de una estrella | llamarada (escóndete tras los escudos), viento solar, erupción, arcos de plasma, soles enanos | El Leviatán: si rompes un segmento del medio, la cola se vuelve otra serpiente |
+| Océano de Talasa | mar abierto | marejadas, remolinos, peces voladores, tormenta y una ballena que ayuda si no le disparas | La Hidra |
+| Neópolis | una ciudad de noche | hora pico, reflectores, fuegos artificiales, se busca | El dragón de faroles |
+| Edén | un planeta vivo | géiseres, mariposas, plantas carnívoras, floración, el planeta respira | Gea: hay que entrar tres veces por la semilla |
+| Supernova (se abre al vencer dos) | las capas de una estrella y después su explosión | capas que se queman, núcleos que se fusionan, el colapso, ondas con huecos | El Púlsar, la Magnetar o las Gemelas |
+| Agujero negro (se abre al vencer tres) | disco de gas y después un embudo hecho de los demás lugares | ondas que se cierran, grumos, una nave congelada, el tiempo hacia atrás | La Singularidad: mientras más chica, más caliente. Que no coma |
+| Corazón del Pulso | sus venas, por dentro | mezcla | El Corazón y tu reverso |
+
+Los eventos de la tabla son los propios de cada lugar, pero también se cuelan los de otros, se
+funden de a dos y se inventan. Y el jefe de la tabla puede llegar mutado, cosido a otro o ser
+reemplazado por uno forjado: la carta de la ruta dice cuál te espera.
+
+Además pueden caer anomalías en cualquier escenario: un contrabandista que huye con
+botín, un agujero negro, una emboscada, lluvia de oro, dos bandos que pelean entre sí, una nave
+que pide ayuda, un mercader, un portal, un dado cósmico, tiempo roto y estrellas fugaces. No se
+repiten hasta que salieron todas. Y un **némesis**: un as
+enemigo con nombre propio que aparece en el tercer y cuarto escenario, escapa cuando
+pierde la mitad de sus piezas y vuelve más fuerte, hasta el duelo final.
+
+Después del Corazón, la travesía vuelve a empezar una capa más afuera, más rápida y más dura.
+
+## Sonido
+
+No hay archivos de audio: `src/sonido.rs` genera los efectos y las canciones (una por
+escenario, más portada, jefes, portal y el interior de los colosos). Las de los escenarios
+inventados se componen con su semilla, y la melodía del Corazón sigue la forma de tu vuelo. Cada canción tiene una capa base y otra intensa que
+sube cuando la partida se complica. La tecla M o el botón del altavoz cambian entre todo, solo
+efectos y silencio.
+
+## Idioma
+
+El juego está escrito en español y sale en español si el aparato está en español. En cualquier
+otro idioma sale en inglés. `src/idioma.rs` le pregunta al sistema (la lista de idiomas en iPhone y
+Mac, el idioma de los menús en Windows, el del navegador en la web, `LANG` en Linux) y traduce cada
+texto justo antes de dibujarlo con la tabla de `assets/en.txt`: español, una barra, inglés. `{}` es
+un hueco. Los nombres inventados (jefes, lugares, danzas) también se arman en inglés. En la portada,
+en la pausa y al final hay un botón ES | EN (tecla I). `PULSO_IDIOMA=en` lo fuerza al ejecutar. Una
+prueba revisa que no quede ningún texto sin traducir.
+
+## Efectos de pantalla
+
+`src/efectos.rs` decide cuánto hay de cada uno y el shader de composición los dibuja: estelas,
+remolinos, caleidoscopio, vidrio roto, glitch, ondas en negativo y piezas que salen volando.
+Llegar a un lugar no distorsiona nada: la cámara solo se acerca. En la pausa (o con la tecla F)
+los efectos se cambian a suaves, y entonces la cámara tampoco se mueve: los lugares se abren en
+una ventana redonda.
+
+## Entre dos
+
+Cada quien vuela en su propio mundo y en su propia pantalla, pero uno depende del otro. Se entra
+con el botón ENTRE DOS de la portada: por WiFi entre las apps de iPhone, Windows y Mac, con el mismo
+enlace en la versión web, o con un compañero automático (CON UN ROBOT).
+
+- **Fugas.** La nave que dejas escapar entra a la pantalla del otro, y más fuerte en cada cruce.
+- **El Pulso es prestado.** El tuyo estalla en su mundo y el suyo en el tuyo.
+- **Caída y rescate** (`src/cruces.rs`). Si caes, tu cápsula aparece en su mundo y tiene que quedarse
+  junto a ella hasta sacarte. Mientras tanto ves su pantalla por la ventana de la cápsula y la
+  puedes empujar. Si caen los dos, se acaba.
+- **Seis retos que solo se superan entre dos**, dos por escenario y nunca los del anterior: PUERTAS
+  (tu muro se abre a la altura del otro), A CIEGAS (tus láseres solo los ve él), CANDADOS (él tiene
+  la llave de tu guardián), EL NÚCLEO VIAJERO (va de una pantalla a la otra), EL CAÑÓN (lo apunta el
+  otro con su altura) y EL FARO (se apaga todo y su nave es tu única luz). Las grietas y el mirador
+  también se cruzan juntos.
+- **Jefes partidos** (`src/mitad.rs`). Una mitad para cada quien, y tienen que caer juntas: si una
+  cae y la otra no, se levanta. Si la tuya está dormida porque él viene atrasado, tus balas le
+  llegan a él.
+- **El Corazón** los conoce a los dos. El reverso que te manda está hecho con las tarjetas y la
+  manera de volar del otro, y el último latido solo se rompe si sueltan el Pulso a la vez.
+
+Cómo está hecho:
+
+- `src/red.rs`: el transporte. Un estado chico que se manda treinta veces por segundo, dieciocho en
+  la web (el que llega tarde se tira), y recados numerados que se repiten hasta que el otro los
+  confirma. Encima van dos líneas: UDP en la red local, que encuentra al otro saludando a los
+  vecinos o con un código de cuatro letras, y la sala del enlace en la web.
+- `src/juntos.rs`: qué se cuentan los dos y en qué paso va cada uno. **Cada aparato simula su propio
+  mundo completo**; por la red solo viajan los cruces. Lo que empieza para los dos sale con la hora
+  acordada: el que avisa espera lo que tarda el recado en llegar.
+- `src/ensayo.rs`: el compañero automático es otra partida completa, sin dibujar, conectada por la
+  misma línea con pérdidas y retraso fingidos. Sirve para jugar solo y para probar: con
+  `PULSO_BOT=1 PULSO_DUO=ensayo` juegan dos pilotos entre sí, y con `PULSO_DUO=red` lo hacen dos
+  copias de verdad.
+- `PULSO_RETO=puertas,ciegas,candados` elige los retos, `PULSO_LUGAR=eden` el escenario e Insertar,
+  Suprimir, F11 y F12 tumban al otro, a su mitad, a la tuya y a ti (con `PULSO_DEBUG=1`).
+
+## Compilar
+
+```sh
+# navegador
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/pulso_travesia.wasm web/
+
+# escritorio
+cargo run --release
+
+# iPhone (biblioteca para el proyecto de Xcode)
+./compilar_ios.sh
+```
+
+En `vendor/` van dos bibliotecas con cambios: el motor (macroquad) y el sonido (quad-snd); qué se les
+cambió está en `vendor/LEEME.md`. En Linux el juego corre sin sonido.
+
+`PULSO_DEBUG=1` al compilar activa atajos de prueba: F5–F10 saltan a cada escenario, F1 al
+jefe, F2 y E lanzan eventos, F4 anomalías, 1–8 formaciones, Shift+número ventajas, C suelta una
+tarjeta, U prepara todas las fusiones, K da chispas, F3 llena el Pulso, F11 derrota al jefe, Z trae
+un coloso, V abre su núcleo, J un jefe forjado (con Shift, el que gira el mundo), I una danza, X un
+mirador, N un escenario inventado, Y salta al Corazón y G termina la vuelta.
+La T deja lista la siguiente definitiva, Fin y AvPág prueban los trucos del último jefe y el
+punto y coma recorre los planetas nuevos. Con `PULSO_BOT=1` al ejecutar, un piloto automático
+(`src/bot.rs`) juega solo y escribe cómo le fue; así se midió la dificultad. Con `PULSO_ETERNO=1`
+los golpes se cuentan, pero la nave no cae; con `PULSO_PRIMERA=eden` (o cualquier otro) ese es
+siempre el primer escenario. `PULSO_GRIETA=6` hace que todas las grietas sean el duelo.
+
+## Bibliotecas y letra
+
+El juego usa [macroquad](https://github.com/not-fl3/macroquad), miniquad y quad-snd, de Fedor
+Logachev, y [fontdue](https://github.com/mooman219/fontdue). `web/mq_js_bundle.js` viene de macroquad.
+Dos de ellas van en `vendor/` con cambios, explicados en [`vendor/LEEME.md`](vendor/LEEME.md). La letra
+es [Silkscreen](https://github.com/googlefonts/silkscreen), con licencia SIL OFL 1.1
+(`assets/Silkscreen-OFL.txt`).

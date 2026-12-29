@@ -1,0 +1,12 @@
+# lo que se compila
+target/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# sistema
+.DS_Store
+Thumbs.db

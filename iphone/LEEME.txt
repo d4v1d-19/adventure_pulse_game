@@ -1,0 +1,162 @@
+PULSO PIXEL: TRAVESÍA — PARA IPHONE
+===================================
+
+Esta versión reemplaza a la Travesía anterior: usa el mismo identificador, así que
+se instala encima. Tu iPhone y tu cuenta ya están listos; son cuatro pasos:
+
+1. Abre PulsoTravesia-iOS/PulsoTravesia.xcodeproj (doble clic).
+2. Clic en el proyecto "PulsoTravesia" (icono azul) → target "PulsoTravesia" →
+   pestaña "Signing & Capabilities" → en "Team" elige tu Apple ID.
+3. Conecta el iPhone por USB-C y elígelo arriba como destino.
+4. Presiona ▶ (Cmd+R).
+
+Se instala como una app aparte ("Pulso Travesía"), así que Pulso Modular no se borra.
+Con un Apple ID gratuito puedes tener hasta 3 apps instaladas así, y cada una deja de
+abrir a los 7 días: para renovarla, conecta el iPhone y presiona ▶ otra vez.
+
+EN OTRO IPHONE
+Conéctalo a la Mac, acepta "Confiar en esta computadora", elígelo arriba en Xcode y presiona ▶.
+Ese teléfono necesita iOS 15 o más nuevo y el Modo de desarrollador encendido (Ajustes →
+Privacidad y seguridad). La primera vez hay que confiar en tu cuenta en Ajustes → General →
+VPN y gestión de dispositivos.
+
+CÓMO SE JUEGA
+- Arrastra el dedo en cualquier parte: la nave se mueve lo mismo que tu dedo.
+- La nave dispara sola.
+- Solo el punto blanco del centro recibe daño.
+- Pasa rozando las balas: eso carga el PULSO (la barra de arriba a la izquierda).
+- Con el Pulso lleno, toca con un segundo dedo (o el botón PULSO) para soltarlo.
+- Al vencer a un jefe ganas su poder: toca su icono, abajo a la derecha, cuando esté lleno.
+- Botón II: pausa.
+- Las cápsulas con icono son ventajas con tiempo. Si tiene tres puntos debajo, va cambiando:
+  tómala cuando muestre la que quieres.
+- Las tarjetas son ventajas fijas: duran toda la partida. Algunas se combinan en fusiones.
+- Las chispas sirven para cambiar tarjetas, llevarte una más y comprarle al mercader.
+- El sonido respeta el interruptor de silencio del iPhone. En pausa puedes quitar la música
+  o apagar todo.
+
+Cada partida es nueva: nada se guarda.
+
+JUGAR ENTRE DOS
+Cada quien en su aparato: dos iPhone, dos computadoras o un iPhone con una computadora.
+1. Conéctense al mismo WiFi.
+2. En la portada, los dos tocan ENTRE DOS. La primera vez el iPhone pregunta si el juego puede
+   buscar aparatos en tu red local: acepta. Si dijiste que no, se cambia en Ajustes → Privacidad
+   y seguridad → Red local.
+3. Cuando se vean, los dos tocan ¡VAMOS!
+Si no se encuentran, toquen CON CÓDIGO y díctense las cuatro letras. En las redes de invitados (de
+hoteles, cafés y algunas oficinas) los aparatos no se pueden ver entre sí: ahí sirve compartir
+internet desde un teléfono.
+¿No hay nadie cerca? Toca CON UN ROBOT y lo pruebas con un compañero automático.
+Los dos necesitan la misma versión del juego (5.1).
+
+Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
+- LO QUE SE TE ESCAPA LE CAE AL OTRO. Si una nave se te va por la izquierda, entra a su pantalla.
+- TU PULSO ES PARA ÉL. Estalla en su mundo, y el suyo en el tuyo: pídanselo cuando estén apretados.
+- PUERTAS: tu muro se abre a la altura a la que vuela él, y el suyo a la tuya.
+- A CIEGAS: tus láseres solo los ve él y tú ves los suyos. Avísale cuál carril es el bueno tocándolo.
+- CANDADOS: él tiene la llave de tu guardián y tú la del suyo.
+- EL NÚCLEO VIAJERO: va de una pantalla a la otra. Devuélvelo con tu nave.
+- EL CAÑÓN: el tuyo lo apunta él con su altura y tú apuntas el de él.
+- EL FARO: se apagan las luces y lo único que alumbra tu pantalla es la nave del otro.
+- LAS GRIETAS Y EL MIRADOR los cruzan juntos.
+- SI CAES, tu cápsula aparece en su mundo: tiene que quedarse a su lado hasta sacarte. Tú ves su
+  pantalla por la ventana de la cápsula y te puedes ir acercando. Si caen los dos, se acaba.
+- LOS JEFES SE PARTEN EN DOS: una mitad para cada quien, y tienen que caer juntas. Si una cae y la
+  otra no, se vuelve a levantar.
+- EL CORAZÓN los conoce a los dos: el reverso que te manda es el del otro. Y el último latido es
+  de los dos: hay que soltar el Pulso a la vez.
+
+LO NUEVO DE LA VERSIÓN 5.1
+- CADA JEFE LLEGA A SU MANERA. La Excavadora revienta el asteroide donde venía escondida, la Medusa
+  te pasa por enfrente antes de voltear a verte, al Núcleo lo tenían encerrado detrás de una
+  compuerta, el Leviatán salta por encima de ti, el Prisma quiebra el cielo a golpes y el Corazón
+  late tres veces en lo oscuro, cada vez más cerca. Mientras entran no atacan ni se les puede
+  pegar, y tú sigues volando.
+- LA HIDRA Y VOLKÁN, DIBUJADOS DE NUEVO. Volkán ahora se para en dos patas, pisotea y pega con la
+  garra abierta.
+- EL AGARRE DEL DUELO ES OTRO. La Hidra se le avienta a la cara, él la pesca del cuello en el aire,
+  forcejean y, cuando ya no puede más, le sopla la lava a quemarropa.
+- MENOS TRABAJO PARA EL TELÉFONO. Cada cuadro cuesta menos, sobre todo en las peleas con jefes. Si
+  aun así se queda corto, ahorra solo: el fondo se calcula un cuadro sí y uno no. En la pausa se
+  lee a cuántos cuadros por segundo va y en qué lugar le costó más.
+
+LO NUEVO DE LA VERSIÓN 5
+- TRAVESÍA ENTRE DOS: el modo para dos jugadores que se explica arriba, con seis retos que solo se
+  superan entre los dos. Jugar solo sigue igual que antes.
+
+LO NUEVO DE LA VERSIÓN 4.2
+- NAVES QUE TE ESTUDIAN. Las naves grandes vuelan con el núcleo cerrado: hay que arrancarles la
+  mitad de las piezas para llegar a él. Mientras tanto te apuntan con un cono de luz y dibujan tu
+  silueta donde creen que vas a estar. Si terminan, se rearman contra ti y le mandan el dato al
+  Corazón. Si las abres o las tumbas antes, el dato se pierde.
+- EL EXPEDIENTE. Son ocho páginas que se llenan con tu manera de jugar. Las ves abajo a la
+  izquierda, en la pausa y al elegir ruta. El Corazón se abre cuando están las ocho: entre el
+  séptimo y el noveno escenario.
+- LOS JEFES HECHOS DE PIEZAS SE REHACEN. A medio núcleo se arman otra vez, contra lo que más usas.
+- PELIGRO TAMBIÉN CON TODOS LOS CASCOS. Si llevas cascos de sobra o escudo salen balas y lanzas
+  doradas, que rompen el escudo y además pegan, y ladrones que te arrancan un casco con una garra:
+  túmbalos antes de que salgan y lo recuperas.
+- CACERÍA. Cuando vas muy acorazado y te rompen el escudo, van todos por ti durante diez segundos.
+  Si en ese rato nadie te da, el escudo vuelve en el acto.
+- ALERTA. Son cinco ojos arriba, junto a tus chispas. Se abren mientras nadie te da y se cierran
+  con cada golpe. Con más ojos hay más naves y más rápidas, y también más chispas y más puntos.
+- El tope ahora son 6 cascos, y una definitiva sola ya no acaba con un jefe: le quita hasta un
+  tercio de un golpe y lo demás lo peleas.
+- La supernova se abre al vencer tres escenarios y el agujero negro al vencer cinco.
+- Arreglado: después de la realidad donde el jefe eres tú, tu nave se quedaba disparando hacia
+  atrás hasta el siguiente escenario.
+
+LO NUEVO DE LA VERSIÓN 4.1
+- DUELO DE TITANES. Una realidad nueva: una ciudad frente al mar, de noche. La Hidra sale del agua
+  y la isla que tienes detrás se levanta: es Volkán, y esta vez pelea de tu lado. Tú cortas
+  cabezas y él las quema. Si una lo muerde, dispárale para que lo suelte. Cuando los dos chorros
+  se encuentran, dispara a las cabezas: así empujas con él. El golpe que te iba a tirar lo para
+  él, una sola vez. Puede salir desde la segunda grieta.
+- DOS IDIOMAS. Si el iPhone está en español, el juego sale en español. En cualquier otro
+  idioma, sale en inglés.
+  En la portada, en la pausa y al final hay un botón ES | EN para cambiarlo.
+- La pantalla del final se lee mejor.
+
+LO NUEVO DE LA VERSIÓN 4
+- EL CORAZÓN ES EL ÚLTIMO JEFE. Te enseña lo que midió de ti en esa partida, se cubre contra
+  el arma que más usas (esa coraza solo la rompe tu Pulso), te mete en recuerdos de los
+  lugares que cruzaste y al final rompe un espejo: sale tu reverso, con tus tarjetas, tu
+  manera de volar y tu definitiva.
+- HABILIDADES DEFINITIVAS. Al vencer a un jefe te quedas con su poder. Se carga pegando,
+  derribando y rozando balas. Cuando su icono (abajo a la derecha) esté lleno, tócalo.
+  Al vencer a otro jefe eliges: cambiarlo o subirlo de nivel.
+- REALIDADES. En cada escenario se abre una grieta y entra otro mundo: una guerra entre dos
+  flotas, la noche de los deseos (una lluvia de estrellas), un planeta con dinosaurios y una
+  montaña que camina, un mundo donde el jefe eres tú, uno donde el tiempo solo avanza si te
+  mueves y uno hecho de luz. Lo que pasa allá se queda allá: al volver traes el casco con el
+  que cruzaste. Si caes en otra realidad, regresas a la tuya con un casco menos y sin premio.
+- TRES PLANETAS: el Océano de Talasa (La Hidra), Neópolis (El dragón de faroles) y Edén
+  (Gea: hay que entrar tres veces por la semilla).
+- PRISMA DEFINITIVO: suelta un reflector de colores de lado a lado. Escóndete detrás de un muro.
+- El Corazón se ensaña con lo que más te pega. Si lo aguantas un rato sin golpes, lo dominas y
+  te quedas con esa arma. En la pausa ves la cuenta.
+- FÉNIX: alas de fuego, y al revivir un ave enorme quema las balas.
+- Los escenarios, los jefes y las naves están dibujados de nuevo, píxel por píxel.
+
+LO QUE TRAJO LA VERSIÓN 3
+- El Corazón aprende cómo te mueves mientras juegas y te lo dice. Si ves tu silueta en rojo,
+  ahí es donde cree que vas a estar: cambia de idea y lo engañas.
+- Las naves que más te cuestan tienen crías que vuelven más peligrosas.
+- Jefes, ataques, acontecimientos y escenarios inventados en cada partida.
+- Colosos: rompe su núcleo y entra. Adentro hay otro nivel.
+- Un jefe golpea la pantalla y el mundo gira: por un rato vuelas hacia arriba.
+- SUPERNOVA: bajas por una estrella que explota contigo adentro.
+- AGUJERO NEGRO: cerca del borde el tiempo se frena; adentro, si te
+  alejas del centro, el tiempo va hacia atrás.
+- Las trampas son de todos: láseres, rocas, rayos y explosiones también destrozan a los
+  enemigos. Llévalos hacia ellas y ganas más. Los tanques rojos estallan: rómpelos cuando
+  pasen cerca y tú estés lejos.
+- Pactos: cuando se acaban las tarjetas, siempre hay un trato más.
+- En la pausa puedes cambiar los efectos de "locos" a "suaves". Con los suaves, la cámara
+  tampoco se acerca al llegar a un lugar.
+
+QUÉ HAY ADENTRO
+- PulsoTravesia-iOS/   El proyecto de Xcode (el juego ya compilado para iPhone y simulador).
+- El código en Rust está en la carpeta de arriba (src/). Si lo cambias, corre ahí
+  ./compilar_ios.sh (necesita Rust: https://rustup.rs) y vuelve a presionar ▶ en Xcode.
