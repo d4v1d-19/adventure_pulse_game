@@ -1250,7 +1250,7 @@ impl Game {
         let n = &self.nova;
         if n.nuclei
             .iter()
-            .any(|k| k.t > 0.25 && k.pos.distance(p) < size(k.kind) * 0.85 + HITBOX)
+            .any(|k| k.t > 0.25 && k.pos.distance(p) < size(k.kind) * 0.85 + hitbox())
         {
             return true;
         }
@@ -1261,7 +1261,7 @@ impl Game {
         let (l, a) = (d.length(), d.y.atan2(d.x));
         n.fronts
             .iter()
-            .any(|f| (l - f.r).abs() < f.w * 0.5 + HITBOX && !f.open(a))
+            .any(|f| (l - f.r).abs() < f.w * 0.5 + hitbox() && !f.open(a))
     }
 
     /// El anillo del Pulso alcanza a los núcleos.

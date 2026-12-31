@@ -752,11 +752,11 @@ impl Game {
 
     pub fn dino_touch(&self, p: Vec2) -> Option<Blow> {
         let d = &self.rift.dino;
-        let bird = d.pteros.iter().any(|q| q.pos.distance(p) < 7.0 + HITBOX);
+        let bird = d.pteros.iter().any(|q| q.pos.distance(p) < 7.0 + hitbox());
         let king = d
             .rex
             .as_ref()
-            .is_some_and(|x| x.bodies().iter().any(|(c, q)| c.distance(p) < q * 0.86 + HITBOX));
+            .is_some_and(|x| x.bodies().iter().any(|(c, q)| c.distance(p) < q * 0.86 + hitbox()));
         if let Some(v) = &d.volkan {
             return self.volkan_touch(v, p);
         }

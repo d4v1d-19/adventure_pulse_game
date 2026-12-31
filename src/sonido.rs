@@ -74,9 +74,18 @@ pub enum Sfx {
     Cry,
     /// Una habilidad definitiva.
     Ult,
+    // los disparos de tus otras versiones: campanita, cañonazo, llama, campana de trono, papel y
+    // neón; y el rugido con el que llega la RAPTORA
+    Chime,
+    Thump,
+    Flame,
+    Bell,
+    Flick,
+    Neon,
+    Roar,
 }
 
-const ALL_SFX: [Sfx; 51] = {
+const ALL_SFX: [Sfx; 58] = {
     use Sfx::*;
     [
         Shoot,
@@ -130,6 +139,13 @@ const ALL_SFX: [Sfx; 51] = {
         Flood,
         Cry,
         Ult,
+        Chime,
+        Thump,
+        Flame,
+        Bell,
+        Flick,
+        Neon,
+        Roar,
     ]
 };
 
@@ -166,6 +182,13 @@ impl Sfx {
             Sfx::Flood => (0.62, 0.4, 1),
             Sfx::Cry => (0.62, 1.0, 1),
             Sfx::Ult => (0.85, 1.0, 1),
+            Sfx::Chime => (0.12, 0.10, 4),
+            Sfx::Thump => (0.24, 0.16, 2),
+            Sfx::Flame => (0.15, 0.10, 3),
+            Sfx::Bell => (0.22, 0.22, 3),
+            Sfx::Flick => (0.15, 0.09, 3),
+            Sfx::Neon => (0.11, 0.09, 4),
+            Sfx::Roar => (0.9, 1.0, 1),
             _ => (0.42, 0.1, 1),
         }
     }
@@ -313,6 +336,60 @@ fn cook(fx: Sfx, k: usize) -> Tape {
             o = t(0.09);
             o.tone(0.0, 0.08, 1150.0 + v * 70.0, 330.0, Sq(0.25), 0.55)
                 .noise(0.0, 0.03, 6000.0, 2000.0, 0.25);
+        }
+        Sfx::Chime => {
+            // una caja de música que se queda sin cuerda
+            let f = 440.0 * 2f32.powf([12.0, 15.0, 19.0, 22.0][k % 4] / 12.0);
+            o = t(0.30);
+            o.tone(0.0, 0.28, f, f, Sin, 0.5)
+                .tone(0.0, 0.10, f * 2.76, f * 2.76, Sin, 0.16)
+                .tone(0.0, 0.04, f * 2.0, f, Tri, 0.22);
+        }
+        Sfx::Thump => {
+            o = t(0.30);
+            o.noise(0.0, 0.22, 1900.0 - v * 300.0, 150.0, 1.1)
+                .tone(0.0, 0.20, 190.0 - v * 22.0, 44.0, Tri, 1.0)
+                .noise(0.0, 0.03, 7000.0, 2500.0, 0.5);
+        }
+        Sfx::Flame => {
+            o = t(0.20);
+            o.noise(0.0, 0.19, 800.0 + v * 240.0, 2600.0, 0.95)
+                .tone(0.0, 0.16, 96.0 + v * 9.0, 68.0, Saw, 0.16);
+        }
+        Sfx::Bell => {
+            // bronce: los armónicos no caen en su lugar
+            let f = [196.0, 220.0, 247.0][k % 3];
+            o = t(0.62);
+            for (m, a, d) in [
+                (1.0, 0.42, 0.60),
+                (2.0, 0.26, 0.44),
+                (2.41, 0.20, 0.36),
+                (3.01, 0.14, 0.26),
+                (4.52, 0.10, 0.16),
+            ] {
+                o.tone(0.0, d, f * m, f * m * 0.995, Sin, a);
+            }
+            o.noise(0.0, 0.03, 5200.0, 1800.0, 0.35);
+        }
+        Sfx::Flick => {
+            o = t(0.11);
+            o.noise(0.0, 0.06, 9000.0, 3000.0, 0.8)
+                .noise(0.035, 0.07, 3200.0 + v * 700.0, 7600.0, 0.55)
+                .tone(0.0, 0.03, 1500.0 + v * 160.0, 700.0, Tri, 0.2);
+        }
+        Sfx::Neon => {
+            let f = 440.0 * 2f32.powf([9.0, 12.0, 16.0, 21.0][k % 4] / 12.0);
+            o = t(0.14);
+            o.tone(0.0, 0.12, f, f, Sq(0.5), 0.34)
+                .tone(0.0, 0.12, f * 1.5, f * 1.5, Sq(0.25), 0.15)
+                .tone(0.0, 0.035, f * 3.0, f, Saw, 0.2);
+        }
+        Sfx::Roar => {
+            o = t(1.5);
+            o.tone(0.0, 1.4, 210.0, 62.0, Saw, 0.55)
+                .tone(0.0, 1.4, 137.0, 47.0, Sq(0.4), 0.42)
+                .tone(0.02, 0.6, 560.0, 170.0, Saw, 0.24)
+                .noise(0.0, 1.4, 1700.0, 260.0, 1.2);
         }
         Sfx::Laser => {
             o = t(0.16);

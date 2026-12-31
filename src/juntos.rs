@@ -16,6 +16,7 @@
 
 use crate::cruces::*;
 use crate::definitivas::{Ult, ULTS};
+use crate::flota::Form;
 use crate::forja::{BossKind, BossPlan};
 use crate::gfx::*;
 use crate::grieta::{Phase, WORLDS};
@@ -166,10 +167,22 @@ pub struct Beacon {
     /// Dónde están las suyas que solo yo puedo apuntar o alumbrar.
     marks: [Vec2; MARKS],
     marked: u8,
+    /// En cuál de sus versiones viene.
+    pub form: Form,
 }
 
 /// Cuántas marcas caben.
 const MARKS: usize = 6;
+
+impl Duo {
+    /// La nave del otro, la que traiga ahora.
+    pub fn mate_hull(&self) -> usize {
+        match self.mate.form {
+            Form::Own => MATE_ID,
+            f => f.hull(),
+        }
+    }
+}
 
 impl Beacon {
     pub fn has(&self, f: u16) -> bool {
@@ -210,6 +223,8 @@ pub struct Soul {
     pub phoenix: bool,
     /// Por dónde volaste el último rato, en partes de la pantalla.
     pub tape: Vec<Vec2>,
+    /// En cuál de tus versiones vienes.
+    pub form: Form,
 }
 
 // ───────────────────────────── recados ─────────────────────────────
@@ -480,6 +495,8 @@ impl Msg {
                 for p in &s.tape[..n] {
                     w.frac(p.x).frac(p.y);
                 }
+                // al final, para que a una versión anterior no le estorbe
+                w.u8(s.form as u8);
             }
             Msg::Beat => {
                 w.u8(19);
@@ -579,6 +596,7 @@ impl Msg {
                     orbs,
                     phoenix,
                     tape,
+                    form: Form::from_id(e.u8().unwrap_or(0)),
                 }))
             }
             19 => Msg::Beat,
@@ -639,6 +657,8 @@ impl Beacon {
                 w.u8(q(p.x)).u8(q(p.y));
             }
         }
+        // al final, para que a una versión anterior no le estorbe
+        w.u8(self.form as u8);
         w.0
     }
 
@@ -662,6 +682,7 @@ impl Beacon {
             drift: Vec2::ZERO,
             marks: [Vec2::ZERO; MARKS],
             marked: 0,
+            form: Form::Own,
         };
         s.marked = e.u8()?;
         if s.marked as usize > MARKS {
@@ -689,6 +710,7 @@ impl Beacon {
         } else {
             None
         };
+        s.form = Form::from_id(e.u8().unwrap_or(0));
         Some((s, scan))
     }
 }
@@ -1053,7 +1075,7 @@ impl Game {
             Mode::Over => Step::Over,
             Mode::Pick if self.mid_pick => self.duo_flight(d),
             Mode::Pick => match self.pick {
-                PickKind::Upgrade | PickKind::Power | PickKind::Kin => Step::Card,
+                PickKind::Upgrade | PickKind::Power | PickKind::Kin | PickKind::Ship => Step::Card,
                 PickKind::Gift => Step::Gift,
                 PickKind::Wait => Step::Wait,
                 PickKind::Route => Step::Route,
@@ -1149,6 +1171,7 @@ impl Game {
             tempo: d.tempo,
             marks,
             marked,
+            form: self.run.form,
             pod: d
                 .pod
                 .as_ref()
@@ -1949,6 +1972,7 @@ impl Game {
             orbs: self.run.orbit.min(4) as u8,
             phoenix: self.run.phoenix || self.run.taken.contains(&Upgrade::Phoenix),
             tape: tape.iter().step_by(step).copied().take(180).collect(),
+            form: self.run.form,
         };
         if let Some(d) = &mut self.duo {
             d.send(Msg::Soul(Box::new(s)));
@@ -2164,6 +2188,7 @@ mod tests {
             tempo: -0.8,
             marks: [vec2(0.9, 0.2); MARKS],
             marked: 3,
+            form: Form::Throne,
         };
         let scan = Scan {
             foes: (0..48).map(|i| (vec2(i as f32 / 48.0, 0.5), 0.3, 5)).collect(),
@@ -2171,6 +2196,8 @@ mod tests {
         };
         let b = s.pack(Some(&scan));
         assert!(b.len() < 700, "{}", b.len());
+        // una versión anterior no manda en qué nave viene: se queda con la de siempre
+        assert_eq!(Beacon::unpack(&b[..b.len() - 1]).unwrap().0.form, Form::Own);
         for n in 0..b.len() {
             let _ = Beacon::unpack(&b[..n]);
         }
@@ -2180,6 +2207,7 @@ mod tests {
             (Step::Half, 5, 2, 6, 2, 123_456)
         );
         assert!(t.has(flag::DOWN) && t.has(flag::OUT) && t.has(flag::POD));
+        assert_eq!(t.form, Form::Throne);
         assert!((t.pos - s.pos).length() < 0.001 && (t.pulse - 1.4).abs() < 0.01);
         assert!((t.drift - s.drift).length() < 0.02 && (t.tempo + 0.8).abs() < 0.02);
         assert!(t.marks().len() == 3 && (t.marks()[2] - vec2(0.9, 0.2)).length() < 0.001);
@@ -2196,12 +2224,13 @@ mod tests {
             orbs: 3,
             phoenix: true,
             tape: (0..180).map(|i| vec2(0.2, i as f32 / 180.0)).collect(),
+            form: Form::Paper,
         };
         let Msg::Soul(t) = again(&Msg::Soul(Box::new(s.clone()))) else {
             panic!()
         };
         assert_eq!((&t.deck, t.ult, t.orbs, t.phoenix), (&s.deck, s.ult, 3, true));
-        assert_eq!(t.tape.len(), 180);
+        assert_eq!((t.tape.len(), t.form), (180, Form::Paper));
     }
 
     #[test]

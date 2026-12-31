@@ -894,7 +894,7 @@ impl Game {
         self.x
             .dance
             .as_ref()
-            .is_some_and(|d| d.buoys.iter().any(|b| b.hp > 0.0 && b.pos.distance(p) < 6.0 + HITBOX))
+            .is_some_and(|d| d.buoys.iter().any(|b| b.hp > 0.0 && b.pos.distance(p) < 6.0 + hitbox()))
     }
 
     /// Premio que suelta un jefe forjado, además del de siempre.

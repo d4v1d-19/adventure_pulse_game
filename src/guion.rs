@@ -102,6 +102,36 @@ impl Guion {
                     g.run.ult_charge = 1.0;
                     g.cast_ult();
                 }
+                "nave" => {
+                    use crate::flota::Form;
+                    let f = Form::from_id(arg.parse().unwrap_or(0));
+                    if f == Form::Eclipse {
+                        g.run.dark = crate::eclipse::Dark::Yours;
+                    }
+                    g.swap_to(f);
+                }
+                "hangar" => g.flota.due = true,
+                "casa" => g.go_home(),
+                "rutas" => {
+                    // la mesa cuando ya se abrió el agujero negro
+                    use crate::zonas::Zone;
+                    g.run.visited = vec![Zone::Rust, Zone::Nova, Zone::Sea, Zone::City, Zone::Coral, Zone::Wild];
+                    g.offer_routes_now();
+                }
+                "pulso" => {
+                    g.pulse = g.pulse.max(1.0);
+                    g.orden.pulso = true;
+                }
+                "abuso" => g.run.abuse = arg.parse().unwrap_or(0.0),
+                "rescata" => {
+                    let p = g.player;
+                    g.free_dark(p);
+                }
+                "ve" => g.hangar_show(arg.parse().unwrap_or(0)),
+                "elige" => {
+                    g.pick_t = 9.0;
+                    g.hangar_pick(arg.parse().unwrap_or(0));
+                }
                 "cartas" => {
                     // las tres que siguen a la que se diga
                     use crate::definitivas::ULTS;

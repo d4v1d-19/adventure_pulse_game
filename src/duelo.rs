@@ -2563,11 +2563,12 @@ impl Game {
             .filter(|h| h.state != Neck::Burnt && (h.state != Neck::Rise || h.st > 0.9))
             .any(|h| {
                 let bite = h.state != Neck::Stump
-                    && (h.pos.distance(p) < 13.0 * h.size + HITBOX || h.mouth().distance(p) < 8.0 * h.size + HITBOX);
+                    && (h.pos.distance(p) < 13.0 * h.size + hitbox()
+                        || h.mouth().distance(p) < 8.0 * h.size + hitbox());
                 bite || h
                     .chain(b, d.t)
                     .iter()
-                    .any(|c| c.truncate().distance(p) < c.z * 0.8 + HITBOX)
+                    .any(|c| c.truncate().distance(p) < c.z * 0.8 + hitbox())
             })
             .then_some(Blow::Crash)
     }

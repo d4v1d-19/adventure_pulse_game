@@ -3,6 +3,7 @@
 
 use crate::dentro::*;
 use crate::dibujo::{disc, line, ring};
+use crate::flota::Form;
 use crate::gfx::*;
 use crate::juego::*;
 use macroquad::prelude::*;
@@ -17,16 +18,16 @@ fn hash(a: u32) -> f32 {
 }
 
 /// Dibuja tu nave a cualquier tamaño hasta el normal (el atlas trae cada copia).
-pub fn draw_pilot(atlas: &Atlas, at: Vec2, ang: f32, scale: f32, c: Color) {
+pub fn draw_pilot(atlas: &Atlas, form: Form, at: Vec2, ang: f32, scale: f32, c: Color) {
     if scale > 0.87 {
-        atlas.draw(PLAYER_ID, at, ang, c);
+        atlas.draw(form.hull(), at, ang, c);
         return;
     }
     let i = (scale.max(0.01).ln() / 0.74f32.ln()).round() as usize;
     if i > COPIES {
         draw_rectangle(at.x.floor(), at.y.floor(), 1.0, 1.0, c);
     } else {
-        atlas.draw(COPY_FIRST + i - 1, at, ang, c);
+        atlas.draw(form.copy(i - 1), at, ang, c);
     }
 }
 
@@ -139,19 +140,20 @@ impl Game {
             let p = q + vec2(a.cos(), a.sin() * 0.55) * (11.0 + i as f32 * 4.5);
             draw_pilot(
                 atlas,
+                self.run.form,
                 p,
                 a + PI * 0.5,
                 copy_scale(i),
                 alpha(WHITE, 1.0 - i as f32 * 0.1),
             );
         }
-        draw_pilot(atlas, q, (t * 0.9).sin() * 0.3, 1.0, WHITE);
+        draw_pilot(atlas, self.run.form, q, (t * 0.9).sin() * 0.3, 1.0, WHITE);
     }
 
     /// Las copias que te siguen, de la más chica a la más grande.
     pub fn draw_copies(&self, atlas: &Atlas, tint: Color) {
         for (i, c) in self.copies.iter().enumerate().rev() {
-            draw_pilot(atlas, *c, self.heading(), copy_scale(i), tint);
+            draw_pilot(atlas, self.run.form, *c, self.heading(), copy_scale(i), tint);
         }
     }
 

@@ -499,11 +499,11 @@ impl Prisma {
         if self
             .bits
             .iter()
-            .any(|q| q.pos.distance(p) < BIT_R[q.level] * 0.72 + HITBOX)
+            .any(|q| q.pos.distance(p) < BIT_R[q.level] * 0.72 + hitbox())
         {
             return Some(Blow::Crash);
         }
-        let near = self.whole() && !self.hush() && self.pos.distance(p) < self.r * 0.78 + HITBOX;
+        let near = self.whole() && !self.hush() && self.pos.distance(p) < self.r * 0.78 + hitbox();
         near.then_some(Blow::Crash)
     }
 

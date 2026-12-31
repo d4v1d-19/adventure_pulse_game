@@ -3,6 +3,7 @@
 
 use crate::dibujo::{disc, line, ring};
 use crate::dibujo_nova::plate;
+use crate::flota::{paint_ship, Form};
 use crate::gfx::*;
 use crate::hoyo::*;
 use crate::juego::*;
@@ -83,14 +84,16 @@ impl Game {
             disc(p, s, if k.hit > 0.0 { WHITE } else { pal(10) });
             disc(p, s * 0.6, pal(19));
         }
-        if let Some(a) = self.hole.relic {
+        // (si todavía es la oscura la que está ahí, la dibuja `draw_fallen`)
+        let dark = self.run.dark == crate::eclipse::Dark::Falling;
+        if let Some(a) = self.hole.relic.filter(|_| !dark) {
             // lo que cae nunca termina de caer: se queda ahí, cada vez más roja
             let r = self.hole.rim + 15.0;
             for i in (0..5).rev() {
                 let q = c + Vec2::from_angle(a + 0.13 * i as f32) * (r + 1.5 * i as f32);
                 let f = 1.0 - i as f32 / 6.0;
                 atlas.draw(
-                    PLAYER_ID,
+                    self.run.form.hull(),
                     q,
                     a + PI,
                     Color::new(1.0, 0.30, 0.22, if i == 0 { 0.95 } else { 0.22 * f }),
@@ -183,7 +186,10 @@ impl Game {
             gl_use_material(&mats.ui);
         };
         if !matches!(n.act, Act::Cross | Act::Out) || n.t > 3.0 {
-            let y = vh - 33.0;
+            // en una pantalla angosta, un consejo largo llega hasta aquí: el reloj le hace lugar
+            let wide = |(a, b, _): &(String, String, f32)| txt.width(a, 8).max(txt.width(b, 8)) + 12.0;
+            let tight = self.tip.as_ref().is_some_and(|q| (vw - wide(q)) * 0.5 < lx + 78.0);
+            let y = vh - if tight { 48.0 } else { 33.0 };
             // aquí no cabe todo
             let s = span(h.years).replace(" DE AÑOS", "");
             let x = lx + 28.0;
@@ -277,9 +283,31 @@ impl Game {
                 ramp_color(Ramp::Fire, hot.clamp(0.05, 0.98)),
             );
         }
+        // la que cayó sigue ahí
+        let lost = self.run.dark == crate::eclipse::Dark::Falling;
+        if lost {
+            let q = c + vec2(-15.0, -10.0);
+            let look = vec4(0.0, 0.0, 0.2, 0.0);
+            paint_ship(
+                &mats.beasts,
+                Form::Eclipse,
+                q,
+                0.5,
+                0.62,
+                0.0,
+                look,
+                vec4(0.2, 0.0, 0.0, 1.0),
+                t,
+            );
+        }
         gl_use_material(&mats.text_ui);
         let col = if (t * 2.5).fract() < 0.65 { pal(11) } else { pal(10) };
-        txt.center("AFUERA PASAN LOS AÑOS", c.x, r.y + r.h - 4.0, 8, col);
+        let s = if lost && (t * 0.33).fract() < 0.5 {
+            "ALGO TUYO SIGUE AHÍ"
+        } else {
+            "AFUERA PASAN LOS AÑOS"
+        };
+        txt.center(s, c.x, r.y + r.h - 4.0, 8, col);
         gl_use_material(&mats.ui);
     }
 }

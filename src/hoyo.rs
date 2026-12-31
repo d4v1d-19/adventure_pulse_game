@@ -16,6 +16,7 @@
 
 use crate::acontecimientos::Sun;
 use crate::dentro::{Nest, Trip, Zoom};
+use crate::eclipse::Dark;
 use crate::eventos::Meteor;
 use crate::forja::Muzzle;
 use crate::gfx::*;
@@ -79,6 +80,9 @@ pub struct Hoyo {
     pub eye_r: f32,
     /// Una nave que cayó hace siglos y sigue ahí: en qué ángulo está.
     pub relic: Option<f32>,
+    /// Cuánto llevas sacada a la oscura (0..1), y si la sacaste en esta visita.
+    pub tug: f32,
+    pub freed: bool,
     fling: (Vec2, f32),
     /// Ya le mostró cómo funciona el tiempo.
     pub learned: f32,
@@ -255,7 +259,9 @@ impl Game {
         let r = self.player.distance(c);
         let k = dilation(self.hole.rim, r);
         self.hole.years *= f64::from(((0.20 + 0.95 * (1.0 - k)) * dt).exp());
-        self.orbit_pull(pdt, 6.0 + 560.0 / r.max(20.0));
+        // mientras la sacas, el agujero jala más: no la quiere soltar
+        let grip = 1.0 + 0.9 * self.hole.tug;
+        self.orbit_pull(pdt, (6.0 + 560.0 / r.max(20.0)) * grip);
         if self.stage != Stage::Waves {
             return;
         }
@@ -295,17 +301,29 @@ impl Game {
             let d = dir_or(self.player - c, Vec2::NEG_X);
             self.drop_cycle(c + d * 128.0);
         }
-        if every(t, dt, 1000.0, 11.5) {
+        // la oscura aparece antes: hay que atreverse a ir por ella
+        let when = if self.run.dark == Dark::Falling { 6.5 } else { 11.5 };
+        if every(t, dt, 1000.0, when) && !self.hole.freed {
             let d = self.player - c;
             self.hole.relic = Some(d.y.atan2(d.x) + PI * 0.7);
-            self.tip = Some((
-                "UNA NAVE CONGELADA EN EL BORDE".into(),
-                "CAYÓ HACE SIGLOS Y SIGUE AHÍ. TIENE UNA TARJETA".into(),
-                7.0,
-            ));
+            self.tip = Some(if self.run.dark == Dark::Falling {
+                (
+                    "UNA NAVE OSCURA, CONGELADA EN EL BORDE".into(),
+                    "ERES TÚ. QUÉDATE A SU LADO HASTA SACARLA".into(),
+                    8.0,
+                )
+            } else {
+                (
+                    "UNA NAVE CONGELADA EN EL BORDE".into(),
+                    "CAYÓ HACE SIGLOS Y SIGUE AHÍ. TIENE UNA TARJETA".into(),
+                    7.0,
+                )
+            });
             self.snd(Sfx::Star);
         }
-        if let Some(a) = &mut self.hole.relic {
+        if self.run.dark == Dark::Falling {
+            self.pull_out_dark(dt, pdt);
+        } else if let Some(a) = &mut self.hole.relic {
             *a -= 0.10 * dt;
             let q = c + Vec2::from_angle(*a) * (self.hole.rim + 15.0);
             if self.alive && q.distance(self.player) < 15.0 {
@@ -315,7 +333,8 @@ impl Game {
                 self.snd(Sfx::Fusion);
             }
         }
-        if t > DISK_LEN {
+        // si la estás sacando, el horizonte espera
+        if t > DISK_LEN && self.hole.tug <= 0.0 {
             self.start_edge();
         }
     }
@@ -390,7 +409,9 @@ impl Game {
         self.note("cruza el horizonte");
         self.nova.act = Act::Edge;
         self.nova.t = 0.0;
-        self.hole.relic = None;
+        if self.hole.relic.take().is_some() && self.run.dark == Dark::Falling {
+            self.run.mind.say("ESA SE QUEDA CONMIGO.");
+        }
         self.nova.fronts.clear();
         for f in self.foes.iter_mut() {
             f.path = Path::Sink { v: 10.0 };
@@ -932,7 +953,7 @@ impl Game {
         self.hole
             .clumps
             .iter()
-            .any(|k| k.t > 0.8 && (c + Vec2::from_angle(k.a) * k.r).distance(p) < k.size * 0.85 + HITBOX)
+            .any(|k| k.t > 0.8 && (c + Vec2::from_angle(k.a) * k.r).distance(p) < k.size * 0.85 + hitbox())
     }
 
     /// Riesgo de estar en `p` dentro de `t` segundos (para el piloto automático).

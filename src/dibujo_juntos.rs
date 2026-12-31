@@ -486,7 +486,7 @@ impl Game {
                     );
                 }
                 atlas.draw(
-                    MATE_ID,
+                    d.mate_hull(),
                     vec2(x + w * 0.5, y),
                     0.0,
                     Color::new(1.0, 1.0, 1.0, 0.74 + 0.16 * (t * 9.0).sin()),
@@ -538,7 +538,7 @@ impl Game {
                         draw_rectangle(q.x.floor(), q.y.floor(), 1.0, 1.0, alpha(pal(19), 0.8));
                     }
                 }
-                atlas.draw(MATE_ID, p, 0.0, Color::new(1.0, 1.0, 1.0, 0.85));
+                atlas.draw(d.mate_hull(), p, 0.0, Color::new(1.0, 1.0, 1.0, 0.85));
             }
             _ => {}
         }
@@ -554,7 +554,7 @@ impl Game {
                     alpha(pal([19, 10, 9][k]), 0.7),
                 );
             }
-            atlas.draw(MATE_ID, p, 0.0, WHITE);
+            atlas.draw(d.mate_hull(), p, 0.0, WHITE);
         }
         if d.came > 0.0 {
             // su Pulso, alrededor de ti
@@ -1103,7 +1103,7 @@ impl Game {
         }
         let ghost = if down || !m.has(flag::ALIVE) { 0.35 } else { 1.0 };
         atlas.draw(
-            MATE_ID,
+            d.mate_hull(),
             vec2(x0 + 14.0, y0 + 12.0),
             0.0,
             Color::new(1.0, 1.0, 1.0, ghost * see),
@@ -1339,7 +1339,7 @@ impl Game {
                     1.0,
                     c,
                 );
-                atlas.draw(MATE_ID, vec2(x - w * 0.5 + 13.0, y - 1.0), 0.0, WHITE);
+                atlas.draw(d.mate_hull(), vec2(x - w * 0.5 + 13.0, y - 1.0), 0.0, WHITE);
                 text(&s, x - w * 0.5 + 25.0, y + 2.0, 8, c);
                 draw_rectangle(x - w * 0.5 + 1.0, y + 6.0, ((w - 2.0) * left).round(), 2.0, clock);
                 // y el mío, junto a mi nave: qué hago y cuánto me queda
@@ -1572,7 +1572,7 @@ impl Game {
             let c = alpha(pal([19, 10, 9][i]), 0.8 - 0.2 * i as f32);
             disc(him - vec2(9.0 + 4.0 * i as f32, 0.0), 2.5 - i as f32 * 0.7, c);
         }
-        atlas.draw(MATE_ID, him, 0.0, WHITE);
+        atlas.draw(d.mate_hull(), him, 0.0, WHITE);
         ring(him, 14.0 + (t * 4.0).sin(), alpha(pal(10), 0.6));
         let ny = if him.y - r.y > 30.0 { him.y - 17.0 } else { him.y + 24.0 };
         text_c(who, him.x.clamp(r.x + 26.0, r.x + r.w - 26.0), ny, 8, pal(10));

@@ -317,6 +317,18 @@ pub struct Study {
     volley: f32,
 }
 
+impl Study {
+    /// Cambiaste de nave: lo que llevaba apuntado era de otra.
+    pub fn lose_track(&mut self) {
+        if self.page.is_some() {
+            self.k = 0.0;
+            self.t = 0.0;
+            self.check = CHECK;
+            self.blink = -1.0;
+        }
+    }
+}
+
 impl Foe {
     /// ¿Es de las que protegen su núcleo? Las que reponen piezas no: serían eternas.
     pub fn shelled(&self) -> bool {
@@ -1025,7 +1037,7 @@ impl Game {
             } else {
                 Color::new(1.0, 0.2, 0.4, k)
             };
-            atlas.draw(PLAYER_ID, g, self.heading(), tint);
+            atlas.draw(self.run.form.hull(), g, self.heading(), tint);
             // esquinas de mira
             let s = 10.0 + 6.0 * (y.check / CHECK).clamp(0.0, 1.0);
             for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {

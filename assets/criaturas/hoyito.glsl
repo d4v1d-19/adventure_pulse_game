@@ -2,7 +2,7 @@
 // atrás doblada por encima.
 //
 // p0: radio de la sombra, giro del disco, inclinación (0..1), fuerza 0..1
-// p1: cuánto se comió 0..1, destello 0..1
+// p1: cuánto se comió 0..1, destello 0..1, en rojo 0..1 (el de tu reverso)
 vec3 gas(float k) { return k > 0.90 ? h3(255., 254., 240.) : k > 0.74 ? h3(255., 232., 170.) : k > 0.56 ? h3(255., 184., 92.) : k > 0.38 ? h3(238., 110., 58.) : k > 0.22 ? h3(160., 46., 72.) : h3(74., 20., 74.); }
 void main() {
     vec2 ip = floor(uv * size);
@@ -41,5 +41,9 @@ void main() {
         if (!(q.y < 0.0 && r < 1.10) && k > 0.16) o = vec4(gas(k + b * 0.1), k > 0.34 ? 1.0 : 0.7);
     }
     if (o.a < 0.05) discard;
+    if (p1.z > 0.0) {
+        float l = dot(o.rgb, vec3(0.34, 0.50, 0.16));
+        o.rgb = mix(o.rgb, mix(vec3(0.30, 0.0, 0.10), vec3(1.0, 0.24, 0.34), clamp(l * 1.5, 0.0, 1.0)) + vec3(max(l - 0.72, 0.0) * 2.4), p1.z * step(0.04, l));
+    }
     gl_FragColor = vec4(mix(o.rgb, vec3(1.0), p1.y), o.a * p0.w);
 }

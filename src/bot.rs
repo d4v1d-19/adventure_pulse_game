@@ -4,6 +4,7 @@
 //! `PULSO_DEBUG=1 cargo build --release && PULSO_BOT=1 PULSO_FAST=30 ./target/release/pulso_travesia`
 
 use crate::acontecimientos::*;
+use crate::flota::{Form, FORMS};
 use crate::gfx::*;
 use crate::juego::*;
 use crate::mejoras::{Bane, Boon, Upgrade};
@@ -14,6 +15,9 @@ use macroquad::rand::gen_range;
 const SPEED: f32 = 150.0;
 /// Cuadros entre una decisión y la siguiente: imita los reflejos de una persona.
 const REFLEX: u32 = 11;
+
+/// De qué tamaño se cree: el mismo en todas las naves, para que se note cuál es más fácil de alcanzar.
+const BODY: f32 = 2.0;
 
 /// Memoria del piloto entre decisiones.
 #[derive(Default)]
@@ -29,6 +33,84 @@ pub struct Pilot {
     /// Segundos para la próxima decisión y para avisarle al compañero su carril.
     think: f32,
     tell: f32,
+    /// Cuánto va a dejar abierto su agujero negro.
+    pit: f32,
+    meter: Meter,
+}
+
+/// Para comparar naves: lo que pasa en las oleadas y contra los jefes.
+#[derive(Default)]
+struct Meter {
+    /// [oleadas, jefe]: segundos, daño, naves, piezas y golpes.
+    sum: [[f32; 8]; 2],
+    /// Lo mismo, solo mientras hay un agujero negro abierto.
+    pit: [f32; 8],
+    last: [f32; 7],
+    said: f32,
+}
+
+impl Meter {
+    fn tick(&mut self, g: &Game, dt: f32) {
+        let r = &g.run;
+        let now = [
+            r.arms.dealt.iter().sum::<f32>() - r.arms.dealt[crate::armas::Tool::Power as usize],
+            r.ships as f32,
+            r.modules as f32,
+            r.weak.hits.iter().sum::<u32>() as f32,
+            g.flota.perks as f32,
+            r.grazes as f32,
+            g.flota.saved as f32,
+        ];
+        let i = match g.stage {
+            Stage::Waves => 0,
+            Stage::Boss if !g.staging() => 1,
+            _ => 2,
+        };
+        if let Some(s) = self.sum.get_mut(i) {
+            s[0] += dt;
+            for k in 0..7 {
+                s[k + 1] += (now[k] - self.last[k]).max(0.0);
+            }
+        }
+        if g.pit_open() {
+            self.pit[0] += dt;
+            for k in 0..7 {
+                self.pit[k + 1] += (now[k] - self.last[k]).max(0.0);
+            }
+        }
+        self.last = now;
+        self.said += dt;
+        if self.said > 300.0 {
+            self.said = 0.0;
+            self.tell(g);
+        }
+    }
+
+    fn tell(&self, g: &Game) {
+        let f = |s: &[f32; 8]| {
+            let t = s[0].max(0.1);
+            format!(
+                "s={:.0} dano/s={:.1} naves/min={:.1} piezas/min={:.0} golpes/min={:.2} ventaja/min={:.2} roces/min={:.1} paradas/min={:.1}",
+                s[0],
+                s[1] / t,
+                s[2] / t * 60.0,
+                s[3] / t * 60.0,
+                s[4] / t * 60.0,
+                s[5] / t * 60.0,
+                s[6] / t * 60.0,
+                s[7] / t * 60.0
+            )
+        };
+        println!(
+            "VUELO {:?} olas {} | jefe {}",
+            g.run.form,
+            f(&self.sum[0]),
+            f(&self.sum[1]),
+        );
+        if self.pit[0] > 0.0 {
+            println!("ABIERTO {} pozos={} abuso={:.0}", f(&self.pit), g.run.pits, g.run.abuse);
+        }
+    }
 }
 
 /// Con `PULSO_ZONA=nova` (o cualquier otro escenario) cada partida empieza ahí, con un mazo normal.
@@ -39,6 +121,11 @@ fn drill() -> Option<Zone> {
 /// Con `PULSO_PRIMERA=eden`, ese es siempre el primer escenario, y al vencerlo se vuelve a empezar.
 fn debut() -> Option<Zone> {
     zone_named("PULSO_PRIMERA")
+}
+
+/// Con `PULSO_NAVE=3`, el piloto vuela siempre en esa.
+fn hangar_order() -> Option<Form> {
+    Some(Form::from_id(std::env::var("PULSO_NAVE").ok()?.parse().ok()?))
 }
 
 pub fn zone_named(var: &str) -> Option<Zone> {
@@ -162,6 +249,17 @@ impl Game {
             {
                 self.pick_any()
             }
+            Mode::Pick if self.pick == PickKind::Ship => {
+                // (para filmar la elección, elige el guion)
+                if self.pick_t > 1.2 && std::env::var("PULSO_HANGAR").is_err() {
+                    let mine: Vec<Form> = FORMS.into_iter().filter(|f| self.has_form(*f)).collect();
+                    let any = || mine[gen_range(0, mine.len())];
+                    let f =
+                        hangar_order().unwrap_or_else(|| if gen_range(0, 2) == 0 { self.best_form() } else { any() });
+                    self.hangar_show(f as usize);
+                    self.hangar_take();
+                }
+            }
             Mode::Pick => {
                 if self.pick_t > 0.5 {
                     let n = self.card_rects().len().max(1);
@@ -177,6 +275,15 @@ impl Game {
                 }
             }
             Mode::Play if self.alive && self.nest.zoom.is_none() => {
+                mem.meter.tick(self, self.real.clamp(0.001, 0.05));
+                let gone = self.run.dark == crate::eclipse::Dark::Taken;
+                let order = hangar_order().filter(|f| *f != self.run.form && self.run.time > 0.5);
+                if let Some(f) = order.filter(|f| *f != Form::Eclipse || !gone) {
+                    if f == Form::Eclipse {
+                        self.run.dark = crate::eclipse::Dark::Yours;
+                    }
+                    self.swap_to(f);
+                }
                 if mem.zone != self.run.cleared {
                     mem.zone = self.run.cleared;
                     println!(
@@ -350,11 +457,23 @@ impl Game {
             let boss = self.stage == Stage::Boss && self.stage_t > 6.0;
             self.orden.ulti = boss || self.missile_targets().len() >= 6;
         }
+        if self.pit_open() {
+            // unos lo cierran pronto y a otros se les olvida
+            mem.pit -= if lag.is_some() { 5.0 } else { reflex as f32 } / 60.0;
+            if mem.pit <= 0.0 {
+                self.orden.pulso = true;
+            }
+            return;
+        }
+        mem.pit = gen_range(4.0, 13.0);
         let call = self.heart().is_some_and(|h| h.wants_pulse(self.player, self.bounds));
         // el último latido, entre dos: en cuanto el otro suelta el suyo, o cuando se anime
         let call = call && (!self.last_together() || self.beat_window().is_some() || gen_range(0, 90) == 0);
         // (entre dos, el Pulso es para el otro: de eso se encarga `help_mate`)
-        if self.pulse >= 1.0 && self.pulse_stays() && (call || best.0 > 6.0 || self.hull == 1 && best.0 > 3.0) {
+        // (con PULSO_PULSEA lo suelta en cuanto lo tiene)
+        let eager = DEBUG && std::env::var("PULSO_PULSEA").is_ok() && !self.missile_targets().is_empty();
+        let ugly = eager || best.0 > 6.0 || self.hull == 1 && best.0 > 3.0;
+        if self.pulse >= 1.0 && self.pulse_stays() && (call || ugly) {
             self.orden.pulso = true;
         }
     }
@@ -399,6 +518,9 @@ impl Game {
 
     /// Elige lo que sea, sin apurarse.
     fn pick_any(&mut self) {
+        if self.pick == PickKind::Ship && self.pick_t > 1.4 {
+            self.hangar_take();
+        }
         let n = self.card_rects().len();
         let mine = self.pick != PickKind::Route || self.duo.as_ref().is_none_or(|d| d.my_turn());
         if n > 0 && mine && self.pick_t > 1.1 {
@@ -447,15 +569,28 @@ impl Game {
                 return self.bot_clamp(q);
             }
         }
+        // la que muerde se acerca; las demás esperan en su lugar
+        let post = |q: Vec2| {
+            match self.run.form {
+                Form::Dino => vec2((q.x - 92.0).clamp(b.x * 0.08, b.x * 0.68), q.y),
+                // los dardos regresan: que alcancen a llegar
+                Form::Paper => vec2((q.x - 250.0).max(b.x * home), q.y),
+                _ => vec2(b.x * home, q.y),
+            }
+        };
         if let Some(f) = self.colossus().filter(|_| self.nest.breach <= 0.0) {
             // primero el coloso: lo demás espera
-            return vec2(b.x * home, f.ship.pos.y);
+            return post(f.ship.pos);
         }
         if let Some(f) = self.thief() {
-            return vec2(b.x * home, f.ship.pos.y);
+            return post(f.ship.pos);
         }
         if let Some(c) = self.cards.first() {
             return c.pos;
+        }
+        if let Some((q, a)) = self.fallen_at().filter(|_| std::env::var("PULSO_COBARDE").is_err()) {
+            // ahí está la oscura: junto a ella, del lado de afuera
+            return q + Vec2::from_angle(a) * 28.0;
         }
         if self.in_hole() {
             // ni muy adentro ni muy afuera
@@ -502,6 +637,14 @@ impl Game {
             .min_by(|a, c| (a.y - p.y).abs().total_cmp(&(c.y - p.y).abs()))
             .map(|q| q.y)
             .unwrap_or(b.y * 0.5);
+        if self.run.form == Form::Dino {
+            let near = v
+                .iter()
+                .min_by(|a, c| a.distance_squared(p).total_cmp(&c.distance_squared(p)));
+            if let Some(q) = near {
+                return post(*q);
+            }
+        }
         vec2(b.x * home, y)
     }
 
@@ -517,7 +660,7 @@ impl Game {
         };
         let mut c = 0.0;
         for e in &self.ebullets {
-            c += near((e.pos + e.vel * t).distance(p), HITBOX + 2.0);
+            c += near((e.pos + e.vel * t).distance(p), BODY + 2.0);
         }
         for f in &self.foes {
             let d = f.ship.pos.distance(p);
@@ -597,7 +740,7 @@ impl Game {
         }
         let gap = self.rift_gap(p, t).min(self.titan_gap(p, t));
         if gap < 60.0 {
-            c += near(gap, HITBOX + 1.0) * 1.5;
+            c += near(gap, BODY + 1.0) * 1.5;
         }
         c += self.nova_risk(p, t) + self.hole_risk(p, t);
         let x = &self.x;

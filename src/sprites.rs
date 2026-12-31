@@ -508,6 +508,8 @@ pub enum Art {
     Hero(f32),
     /// La del otro, en la travesía entre dos.
     Mate(f32),
+    /// Una de tus otras versiones (1 a 6), a esta escala.
+    Form(usize, f32),
 }
 
 const BAYER: [f32; 16] = [
@@ -525,7 +527,14 @@ fn bake(img: &mut Image, art: &Art, size: usize, frame: usize, at: (usize, usize
     let mut cells: Vec<Option<(Px, usize, bool)>> = vec![None; size * size];
     let k = match art {
         Art::Part(_, r) | Art::Rock(r, _) => *r,
-        Art::Hero(k) | Art::Mate(k) => *k,
+        Art::Hero(k) | Art::Mate(k) | Art::Form(_, k) => *k,
+    };
+    // las naves traen sus colores; las piezas se pintan después
+    let own_paint: Option<(&[[u32; 6]; 6], [f32; 3])> = match art {
+        Art::Hero(_) => Some((&PAINTS, [0.050, 0.055, 0.125])),
+        Art::Mate(_) => Some((&MATE_PAINTS, [0.110, 0.050, 0.055])),
+        Art::Form(w, _) => Some((&crate::cascos::PAINTS[*w - 1], crate::cascos::EDGE[*w - 1])),
+        _ => None,
     };
     for y in 0..size {
         for x in 0..size {
@@ -533,7 +542,11 @@ fn bake(img: &mut Image, art: &Art, size: usize, frame: usize, at: (usize, usize
             cells[y * size + x] = match art {
                 Art::Part(p, r) => sculpt(*p, *r, q).map(|p| (p, 0, false)),
                 Art::Rock(r, s) => rock(*r, *s, q).map(|p| (p, 0, false)),
-                Art::Hero(_) | Art::Mate(_) => hero(q).map(|(h, tone, paint, own)| {
+                Art::Hero(_) | Art::Mate(_) | Art::Form(..) => match art {
+                    Art::Form(w, _) => crate::cascos::hull(*w, q),
+                    _ => hero(q),
+                }
+                .map(|(h, tone, paint, own)| {
                     (
                         Px {
                             h,
@@ -562,11 +575,8 @@ fn bake(img: &mut Image, art: &Art, size: usize, frame: usize, at: (usize, usize
             let Some((px, paint, own)) = get(xi, yi) else {
                 let near = (-1..=1).any(|dy| (-1..=1).any(|dx| get(xi + dx, yi + dy).is_some()));
                 if near {
-                    match art {
-                        Art::Hero(_) => put(x, y, [0.050, 0.055, 0.125, 1.0]),
-                        Art::Mate(_) => put(x, y, [0.110, 0.050, 0.055, 1.0]),
-                        _ => put(x, y, [0.0, 0.0, 0.0, 1.0]),
-                    }
+                    let [r, g, b] = own_paint.map_or([0.0; 3], |p| p.1);
+                    put(x, y, [r, g, b, 1.0]);
                 }
                 continue;
             };
@@ -583,14 +593,10 @@ fn bake(img: &mut Image, art: &Art, size: usize, frame: usize, at: (usize, usize
                 0.0
             };
             let v = px.tone * (0.16 + 0.86 * dif) + spec * 0.42 * px.tone.min(1.0) + grain;
-            match art {
-                Art::Hero(_) | Art::Mate(_) => {
+            match own_paint {
+                Some((paints, _)) => {
                     let i = if own { 4 } else { ((v * 5.2) as usize).clamp(0, 5) };
-                    let c = if matches!(art, Art::Mate(_)) {
-                        MATE_PAINTS[paint][i]
-                    } else {
-                        PAINTS[paint][i]
-                    };
+                    let c = paints[paint][i];
                     put(
                         x,
                         y,
@@ -602,7 +608,7 @@ fn bake(img: &mut Image, art: &Art, size: usize, frame: usize, at: (usize, usize
                         ],
                     );
                 }
-                _ => {
+                None => {
                     // siete tonos, del más hondo al destello
                     let tone = (v * 7.0).round().clamp(1.0, 7.0) / 7.0;
                     put(x, y, [tone, px.mix, px.glow, 1.0]);

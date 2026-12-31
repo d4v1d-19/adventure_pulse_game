@@ -633,7 +633,7 @@ impl Game {
             } else {
                 Color::new(1.0, 0.45, 0.85, 1.0)
             };
-            atlas.draw(PLAYER_ID, r.pos, PI - self.bank, c);
+            atlas.draw(self.run.form.hull(), r.pos, PI - self.bank, c);
             let p = r.pos.floor();
             draw_rectangle(p.x - 1.0, p.y - 1.0, 3.0, 3.0, pal(25));
             draw_rectangle(p.x, p.y, 1.0, 1.0, pal(18));
@@ -659,7 +659,8 @@ impl Game {
         if self.temp(Boost::Twin) {
             let q = self.twin_pos();
             let k = 0.75 + 0.2 * (t * 8.0).sin();
-            atlas.draw(PLAYER_ID, q, self.twin_aim() - self.bank, Color::new(1.0, 0.6, 0.95, k));
+            let hull = self.run.form.hull();
+            atlas.draw(hull, q, self.twin_aim() - self.bank, Color::new(1.0, 0.6, 0.95, k));
             if (t * 6.0).fract() < 0.5 {
                 dashed(p + vec2(0.0, 9.0), q, 2.0, t * 20.0, alpha(pal(28), 0.35));
             }

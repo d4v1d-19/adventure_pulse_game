@@ -28,6 +28,15 @@ HOW TO PLAY
   down before they leave and you get it back.
 - The Hunt: with plenty of armor, when your shield breaks everyone goes for you for ten seconds. If
   nothing hits you, the shield comes back right away.
+- EIGHT SHIPS. When the YOUR OTHER SELVES ultimate ends, you pick which reality's ship you keep
+  flying, every time you use it. Each one fights its own way. The big ones are easier to hit, but
+  they give you something in return.
+- CHANGING IS OPTIONAL. Tap NO CHANGE to stay as you are. You can always go back to yours: pause and tap BACK TO YOUR SHIP.
+- ECLIPSE, THE LEGENDARY. It is your own ship, the one that fell into the black hole, still frozen at
+  the edge. When you get there, stay close to it until the threads that hold it snap. Its Pulse opens
+  a black hole that swallows bullets and lasers, and it stays until you close it with the same button.
+- THE HEART KEEPS COUNT of every second you use it. When you reach him, he decides. Over 90 seconds,
+  he wants to see how good you are without cosmic powers. If you knew when to stop, you keep it.
 - Nothing is saved: every run is new.
 
 PLAYING AS TWO
@@ -39,7 +48,7 @@ Each player on their own device: two iPhones, two computers, or one of each.
 3. When you see each other, both of you tap LET'S GO!
 If you do not find each other, tap WITH A CODE and read out your four letters. Guest networks keep
 devices apart: share the internet from a phone instead. Nobody around? WITH A ROBOT lets you try it
-with an automatic partner. Both devices need the same version of the game (5.1).
+with an automatic partner. Both devices need the same version of the game (5.2).
 
 Each of you flies on your own screen, but what happens on one changes the other:
 - What gets past you falls on your partner: ships that leave on your left enter their screen.

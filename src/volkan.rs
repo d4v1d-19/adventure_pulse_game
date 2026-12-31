@@ -1331,7 +1331,7 @@ impl Game {
         }
         v.bodies()
             .iter()
-            .any(|(c, q)| c.distance(p) < q * 0.86 + HITBOX)
+            .any(|(c, q)| c.distance(p) < q * 0.86 + hitbox())
             .then_some(Blow::Crash)
     }
 

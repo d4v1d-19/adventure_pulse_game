@@ -11,6 +11,8 @@ lo que haces. Sale en español si el aparato está en español, y en inglés en 
 | ![El duelo en la bahía](capturas/duelo.jpg) | ![La Hidra](capturas/hidra.jpg) |
 | ![La Excavadora sale de un asteroide](capturas/excavadora.jpg) | ![El Leviatán](capturas/leviatan.jpg) |
 | ![El Prisma rompe el cielo](capturas/prisma.jpg) | ![El Corazón](capturas/corazon.jpg) |
+| ![Eliges con cuál de tus naves sigues](capturas/naves.jpg) | ![ECLIPSE y su agujero negro](capturas/eclipse.jpg) |
+| ![El Corazón quiere ver si eres tan bueno sin poderes cósmicos](capturas/juicio.jpg) | ![Tu reverso, en la nave que te quitó](capturas/reverso.jpg) |
 
 ## Cómo jugarlo
 
@@ -54,6 +56,8 @@ el compañero automático (CON UN ROBOT).
 | Pulso (con la barra llena) | Segundo dedo o botón PULSO | Espacio o clic derecho |
 | Definitiva (con el círculo lleno) | Su icono, abajo a la derecha | E |
 | Elegir tarjeta | Tócala | Clic o 1, 2, 3 |
+| Elegir nave | Tócala dos veces, o NO CAMBIAR | Flechas y Enter, o Esc |
+| Volver a tu nave | En la pausa | V |
 | Pausa | Botón II | P o Esc |
 
 Solo el punto blanco del centro de la nave recibe daño. Pasar rozando las balas carga el Pulso.
@@ -185,6 +189,29 @@ Gea, la supernova, el agujero negro, o uno de los tres que no son de nadie (tiem
 tus otras versiones y la nave colosal). Se cargan pegando, derribando y rozando balas. Al vencer
 a otro jefe eliges: cambiar de poder o subir de nivel el que tienes.
 
+**Ocho naves** (`src/flota.rs`, `src/hangar.rs`). Cuando se acaba TUS OTRAS VERSIONES eliges con cuál
+sigues volando, y así cada vez que la usas. Cambiar es opcional, y siempre puedes volver a la tuya
+(en la pausa o con la tecla V). A las grandes es más fácil darles, y traen algo a cambio:
+
+| Nave | Dispara | A favor | En contra |
+|---|---|---|---|
+| La tuya | tu cañón de siempre | el Pulso se carga 30% más rápido | ninguna sorpresa |
+| Desvelada | estrellas que buscan solas | cada 33 roces se cumple un deseo | a los jefes les pega menos |
+| Veterana | obuses que revientan | su plancha para una bala de frente y se repara sola | grande, y sus tiros van lentos |
+| Raptora | fuego de cerca que quema las balas | cada 120 piezas que muerde, +1 casco | grande, y no alcanza lejos |
+| Majestad | anillos de balas | las balas que rozas se ponen de tu lado | la más grande de todas |
+| Grulla | dardos que van y regresan | la más chica; el aire de las balas la aparta | pega menos, y el fuego le quita dos cascos |
+| Neón | rayos que atraviesan y doblan en esquina | al moverte pintas un muro que para balas | quieta no tiene muro |
+| **Eclipse** | doble hélice de luz robada | su Pulso abre un agujero negro que dura hasta que lo cierras | el Corazón cuenta los segundos |
+
+**La legendaria** (`src/eclipse.rs`). ECLIPSE es tu propia nave, la que cayó al agujero negro y sigue
+congelada en el borde, detenida por hilos de luz. Para sacarla hay que quedarse a su lado hasta que se
+revienten. Su Pulso abre un agujero negro que se traga balas, rocas y hasta la luz de los láseres; al
+cerrarlo, todo sale de golpe. El Corazón, que es el dueño, suma cada segundo que lo usas, y antes de
+pelear decide. Si pasaste de 90 segundos quiere ver si eres tan bueno sin poderes cósmicos: te la
+arranca y es tu reverso quien la vuela, con su propio agujero negro (se lo cierras con tu Pulso). Si
+supiste parar, te la deja.
+
 **El final** (`src/corazon.rs`, `src/reverso.rs`, `src/copia.rs`). El Corazón es siempre el último
 jefe y es el único que te conoce:
 
@@ -271,8 +298,8 @@ con un trato (más eventos y dos mejoras, jefe furioso que repara el casco, bot�
 | Océano de Talasa | mar abierto | marejadas, remolinos, peces voladores, tormenta y una ballena que ayuda si no le disparas | La Hidra |
 | Neópolis | una ciudad de noche | hora pico, reflectores, fuegos artificiales, se busca | El dragón de faroles |
 | Edén | un planeta vivo | géiseres, mariposas, plantas carnívoras, floración, el planeta respira | Gea: hay que entrar tres veces por la semilla |
-| Supernova (se abre al vencer dos) | las capas de una estrella y después su explosión | capas que se queman, núcleos que se fusionan, el colapso, ondas con huecos | El Púlsar, la Magnetar o las Gemelas |
-| Agujero negro (se abre al vencer tres) | disco de gas y después un embudo hecho de los demás lugares | ondas que se cierran, grumos, una nave congelada, el tiempo hacia atrás | La Singularidad: mientras más chica, más caliente. Que no coma |
+| Supernova (se abre al vencer tres) | las capas de una estrella y después su explosión | capas que se queman, núcleos que se fusionan, el colapso, ondas con huecos | El Púlsar, la Magnetar o las Gemelas |
+| Agujero negro (se abre al vencer cinco) | disco de gas y después un embudo hecho de los demás lugares | ondas que se cierran, grumos, una nave congelada, el tiempo hacia atrás | La Singularidad: mientras más chica, más caliente. Que no coma |
 | Corazón del Pulso | sus venas, por dentro | mezcla | El Corazón y tu reverso |
 
 Los eventos de la tabla son los propios de cada lugar, pero también se cuelan los de otros, se

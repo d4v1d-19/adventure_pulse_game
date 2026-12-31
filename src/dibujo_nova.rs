@@ -359,7 +359,13 @@ impl Game {
         if self.rift.inside() == Some(World::Still) || self.mode == Mode::Title {
             return;
         }
-        plate(lx - 6.0, 0.0, 118.0, 48.0);
+        let own = self.run.form == crate::flota::Form::Own;
+        plate(
+            lx - 6.0,
+            0.0,
+            if own { 118.0 } else { 132.0 },
+            if own { 48.0 } else { 60.0 },
+        );
         let w = 12.0 + 11.0 * self.hull_max.max(3) as f32;
         plate(rx - w, 0.0, w + 6.0, 31.0);
     }

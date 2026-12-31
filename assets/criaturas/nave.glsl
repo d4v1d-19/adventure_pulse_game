@@ -4,7 +4,7 @@
 // p0: ángulo, píxeles por unidad (tu nave normal es 1), forma (0 tuya, 1 reverso), ladeo -1..1
 // p1: destello, daño 0..1, motor 0..1, carga 0..1
 // p2: armas afuera 0..1, deshecha 0..1, pintura (0 la tuya, 1 dorada, 2 reverso, 3 sombra, 4 de los
-//     dinosaurios, 5 de papel), opacidad
+//     dinosaurios, 5 de papel, 6 ECLIPSE: la que cayó al agujero negro), opacidad
 float cap(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); return length(p - a - ab * t); }
 float tubo(float y, float w) { float k = y / w; return sqrt(max(1.0 - k * k, 0.0)) * w; }
 float hump(float d, float w) { float t = clamp(d / w, 0.0, 1.0); return sqrt(t * (2.0 - t)) * w; }
@@ -146,13 +146,17 @@ float alto(vec2 q, out float m, out float n, out float o) {
 }
 vec3 six(float i, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e, vec3 f) { return i < 0.5 ? a : i < 1.5 ? b : i < 2.5 ? c : i < 3.5 ? d : i < 4.5 ? e : f; }
 bool es(float k, float n) { return abs(k - n) < 0.5; }
+// el gas de un agujero negro, del borde a lo más caliente
+vec3 brasa(float i) { return six(i, h3(74., 20., 74.), h3(160., 46., 72.), h3(238., 110., 58.), h3(255., 184., 92.), h3(255., 232., 170.), h3(255., 254., 240.)); }
 vec3 casco(float i, float k) {
+    if (es(k, 6.0)) return six(i, h3(5., 3., 12.), h3(13., 9., 27.), h3(26., 18., 47.), h3(47., 34., 76.), h3(88., 66., 122.), h3(186., 150., 196.));
     if (es(k, 4.0)) return six(i, h3(24., 46., 30.), h3(44., 84., 46.), h3(86., 134., 62.), h3(150., 190., 96.), h3(214., 232., 150.), h3(250., 255., 220.));
     if (es(k, 5.0)) return six(i, h3(120., 120., 132.), h3(190., 188., 186.), h3(232., 228., 216.), h3(248., 244., 232.), h3(255., 252., 244.), vec3(1.0));
     if (es(k, 2.0)) return six(i, h3(12., 7., 20.), h3(34., 17., 44.), h3(62., 28., 66.), h3(98., 42., 82.), h3(146., 68., 104.), h3(214., 132., 146.));
     return six(i, h3(35., 42., 82.), h3(74., 90., 140.), h3(133., 150., 190.), h3(195., 208., 230.), h3(238., 244., 251.), vec3(1.0));
 }
 vec3 adorno(float i, float k) {
+    if (es(k, 6.0)) return brasa(i);
     if (es(k, 3.0)) return six(i, h3(40., 20., 90.), h3(78., 40., 150.), h3(130., 74., 214.), h3(178., 122., 250.), h3(222., 184., 255.), vec3(1.0));
     if (es(k, 4.0)) return six(i, h3(90., 36., 12.), h3(150., 66., 18.), h3(216., 112., 30.), h3(255., 164., 60.), h3(255., 214., 130.), vec3(1.0));
     if (es(k, 5.0)) return six(i, h3(24., 26., 40.), h3(36., 40., 56.), h3(54., 58., 78.), h3(76., 82., 102.), h3(110., 116., 136.), h3(200., 204., 214.));
@@ -161,14 +165,29 @@ vec3 adorno(float i, float k) {
     return six(i, h3(12., 47., 99.), h3(20., 85., 143.), h3(31., 134., 196.), h3(53., 191., 230.), h3(125., 238., 247.), h3(230., 255., 255.));
 }
 vec3 fierro(float i, float k) {
-    if (es(k, 2.0)) return six(i, h3(10., 7., 16.), h3(24., 18., 34.), h3(44., 34., 58.), h3(72., 58., 88.), h3(110., 94., 126.), h3(180., 164., 190.));
+    if (es(k, 2.0) || es(k, 6.0)) return six(i, h3(10., 7., 16.), h3(24., 18., 34.), h3(44., 34., 58.), h3(72., 58., 88.), h3(110., 94., 126.), h3(180., 164., 190.));
     return six(i, h3(21., 22., 44.), h3(39., 42., 72.), h3(67., 72., 102.), h3(106., 112., 144.), h3(154., 161., 187.), h3(223., 229., 240.));
 }
 vec3 fuego(float i, float k) {
+    if (es(k, 6.0)) return brasa(i);
     if (es(k, 2.0) || es(k, 3.0)) return six(i, h3(70., 10., 90.), h3(140., 26., 156.), h3(214., 62., 216.), h3(255., 120., 236.), h3(255., 196., 255.), vec3(1.0));
     return six(i, h3(122., 31., 28.), h3(194., 64., 28.), h3(240., 118., 28.), h3(255., 171., 53.), h3(255., 224., 122.), vec3(1.0));
 }
 vec3 pulso(float i) { return six(i, h3(122., 18., 51.), h3(184., 29., 71.), h3(232., 58., 95.), h3(255., 122., 134.), h3(255., 194., 184.), vec3(1.0)); }
+// El disco de ECLIPSE, inclinado: `side` 1 es la mitad que pasa por delante.
+vec4 disco(vec2 q, float side, float b, float t) {
+    if (q.y * side < -0.2) return vec4(0.0);
+    vec2 e = vec2(q.x + 1.8, q.y / 0.30);
+    float er = length(e);
+    float wide = 2.6 + 0.9 * p2.x;
+    float d = (er - 11.6) / wide;
+    if (d < 0.0 || d > 1.0) return vec4(0.0);
+    float ea = atan(e.y, e.x);
+    float s = soft(vec2(ea * 5.0 + 40.0 - t * 5.2, d * 3.0)) * 0.6 + soft(vec2(ea * 14.0 + 90.0 - t * 8.0, d * 6.0)) * 0.4;
+    float k = (1.0 - d) * 0.72 + (s - 0.42) * 1.05 + 0.24 * cos(ea + 0.4) + b * 0.22 + 0.25 * p1.w;
+    if (k < 0.22) return vec4(0.0);
+    return vec4(brasa(clamp(floor(k * 5.2), 0.0, 5.0)), k > 0.42 ? 1.0 : 0.72);
+}
 void main() {
     vec2 ip = floor(uv * size);
     vec2 p = ip + 0.5 - org;
@@ -191,6 +210,8 @@ void main() {
     if (h < 0.0 && q.x < -6.6) {
         float yy = abs(abs(q.y) - 1.62);
         float F = (3.0 + 11.0 * power) * (0.90 + 0.10 * sin(t * 43.0 + sign(q.y)) + 0.07 * sin(t * 71.0));
+        // lo que cae se estira
+        if (es(kind, 6.0)) F *= 1.35;
         float u = (-7.4 - q.x) / F;
         if (u < 1.0) {
             float w = 1.28 * pow(max(1.0 - max(u, 0.0), 0.0), 0.60) * (0.92 + 0.14 * sin(q.x * 3.1 + t * 60.0));
@@ -206,6 +227,12 @@ void main() {
         if (max(max(hl, hr), max(hu, hd)) >= 0.0) {
             vec3 e = es(kind, 2.0) ? h3(8., 3., 14.) : es(kind, 5.0) ? h3(20., 20., 34.) : h3(13., 14., 32.);
             c = vec4(mix(e, adorno(4.0, kind), p1.w * 0.85), 1.0);
+            if (es(kind, 6.0)) {
+                // la luz le da la vuelta a la orilla y no puede entrar
+                float an = atan(q.y, q.x + 1.8);
+                float w = 0.5 + 0.5 * cos(an - t * 2.1) + 0.22 * cos(an * 3.0 + t * 1.3);
+                c.rgb = brasa(clamp(floor(0.6 + 4.6 * w + b * 0.8), 0.0, 5.0));
+            }
         }
     } else {
         float g = h * K;
@@ -233,7 +260,10 @@ void main() {
             if (ii < 1.0) col = ii > 0.80 ? h3(150., 12., 40.) : mix(h3(255., 214., 110.), h3(255., 66., 60.), clamp(ii * 1.2 + b * 0.3, 0.0, 1.0));
             if (abs(q.y) < 0.86 - 0.5 * abs(q.x - 3.4) && abs(q.x - 3.4) < 0.24) col = h3(8., 0., 8.);
             if (length(q - vec2(2.95, -0.42)) < 0.22) col = vec3(1.0);
-            if (abs(e.y) > 1.0 - lid) col = casco(2.0, kind);
+            if (es(kind, 6.0)) {
+                float an = atan(q.y, q.x - 3.4);
+                col = ii < 0.62 ? h3(2., 1., 6.) : ii < 1.05 ? brasa(3.0 + step(0.0, sin(an * 2.0 - t * 5.0)) + step(0.9, 1.0 - ii + 0.24)) : casco(1.0, kind);
+            } else if (abs(e.y) > 1.0 - lid) col = casco(2.0, kind);
         }
         if (o > 0.5) {
             if (m > 4.5) {
@@ -242,6 +272,11 @@ void main() {
                 float k = 1.0 - n * 0.62 + 0.22 * beat + 0.16 * sin(an * 3.0 + t * 5.0);
                 col = pulso(clamp(floor(k * 5.4 + b * 0.5), 1.0, 5.0));
                 if (p0.z > 0.5 && n > 0.99) col = pulso(3.0 + step(0.4, beat));
+                if (es(kind, 6.0)) {
+                    float hole = length(q - vec2(-1.8, 0.0));
+                    if (hole < 1.25) col = hole < 0.80 ? h3(2., 1., 6.) : brasa(4.0 + step(0.0, sin(an + t * 4.0)));
+                    else col = brasa(2.0 + floor(2.4 * soft(q * 1.4 + vec2(t * 3.0, 0.0))));
+                }
             } else if (m > 3.5) col = fuego(3.0 + step(0.0, sin(t * 50.0)), kind);
             else col = mix(adorno(4.0, kind), vec3(1.0), 0.4 + 0.4 * sin(t * 20.0));
         }
@@ -257,6 +292,12 @@ void main() {
             }
         }
         c = vec4(col, 1.0);
+    }
+    if (es(kind, 6.0)) {
+        vec4 far = disco(q, -1.0, b, t);
+        vec4 near = disco(q, 1.0, b, t);
+        if (c.a < 0.05 && far.a > 0.0) c = far;
+        if (near.a > 0.0) c = near;
     }
     // una sombra: solo la orilla tiene color
     if (es(kind, 3.0) && h >= 0.0) c.rgb = o > 0.5 ? c.rgb : h3(6., 4., 14.);

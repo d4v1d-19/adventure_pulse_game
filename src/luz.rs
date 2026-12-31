@@ -307,7 +307,7 @@ impl Game {
         let touch = g
             .bugs
             .iter()
-            .any(|q| q.t > 0.4 && q.pos.distance(me) < if q.kind == 2 { 10.0 } else { 6.0 } + HITBOX);
+            .any(|q| q.t > 0.4 && q.pos.distance(me) < if q.kind == 2 { 10.0 } else { 6.0 } + hitbox());
 
         // ── final ──
         if g.end <= 0.0 && (g.caught >= QUOTA || t > SPAN) {

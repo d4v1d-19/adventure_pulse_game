@@ -10,6 +10,7 @@ use crate::criaturas::Pose;
 use crate::dibujo::{disc, frame, line, ring};
 use crate::dibujo_mente::wrap;
 use crate::dragon::Dragon;
+use crate::flota::{paint_ship, Form, Volley, FORMS};
 use crate::gfx::*;
 use crate::hidra::Pack;
 use crate::iconos::{draw_icon, Icon};
@@ -74,7 +75,7 @@ impl Ult {
             Ult::Nova => ["TRES ONDAS DE", "ESTRELLA QUE REVIENTA"],
             Ult::Hole => ["SE TRAGA BALAS", "Y ENEMIGOS"],
             Ult::Still => ["LAS BALAS QUE TOQUES", "PASAN A SER TUYAS"],
-            Ult::Army => ["SEIS REALIDADES", "DISPARAN CONTIGO"],
+            Ult::Army => ["PELEAN CONTIGO; LUEGO", "ELIGES EN CUÁL SEGUIR"],
             Ult::Giant => ["TE VUELVES DEL TAMAÑO", "DE UN JEFE"],
         }
     }
@@ -214,11 +215,12 @@ pub fn draw_vines(v: &[Vine], season: f32, t: f32, mats: &Mats) {
 }
 
 struct Twin {
+    form: Form,
     pos: Vec2,
-    slot: Vec2,
     wait: f32,
     fire: f32,
-    hue: usize,
+    /// Hacia dónde mira.
+    ang: f32,
 }
 
 enum Data {
@@ -233,6 +235,15 @@ enum Data {
     /// Balas atrapadas.
     Still(u32),
     Army(Vec<Twin>),
+}
+
+impl Data {
+    fn squad(&self) -> Option<&[Twin]> {
+        match self {
+            Data::Army(v) => Some(v),
+            _ => None,
+        }
+    }
 }
 
 pub struct Power {
@@ -276,23 +287,31 @@ fn grow_of(w: &Power) -> f32 {
     1.0 + (HUGE - 1.0) * ease(0.0, 0.5, w.t) * ease(0.0, 0.5, w.len - w.t)
 }
 
-/// Color de cada versión tuya: tú, la de la noche, la que ganó la guerra, la de los dinosaurios, la
-/// del trono y la de papel.
-pub const COATS: [usize; 6] = [18, 28, 26, 12, 10, 20];
-/// Y cómo se pinta de cerca: (pintura, forma) para `nave.glsl`.
-const LOOKS: [(f32, f32); 6] = [(0.0, 0.0), (3.0, 0.0), (2.0, 1.0), (4.0, 0.0), (1.0, 0.0), (5.0, 0.0)];
+/// Tamaño de las que vuelan contigo.
+const SQUAD: f32 = 1.45;
 
 impl Game {
     // ───────────────────────── ganarla y cargarla ─────────────────────────
 
     /// El poder de quien acabas de vencer.
     pub fn win_ult(&mut self) {
-        let mut common = vec![Ult::Still, Ult::Army, Ult::Giant];
-        common.retain(|u| Some(*u) != self.run.ult && !self.spoils.contains(u));
-        let u = Ult::from_boss(self.run.boss.kind)
-            .or_else(|| (!common.is_empty()).then(|| common[gen_range(0, common.len())]));
-        if let Some(u) = u {
+        let own = Ult::from_boss(self.run.boss.kind);
+        let first = self.run.ult.is_none();
+        // la puerta a tus otras versiones: la primera vez siempre está; después, cuando el jefe no
+        // deja nada suyo o a veces además de lo suyo
+        let door = self.run.ult != Some(Ult::Army) && (first || own.is_none() || gen_range(0, 3) == 0);
+        if let Some(u) = own {
             self.earn_ult(u);
+        }
+        if door {
+            self.earn_ult(Ult::Army);
+        }
+        if own.is_none() {
+            let mut common = vec![Ult::Still, Ult::Giant];
+            common.retain(|u| Some(*u) != self.run.ult && !self.spoils.contains(u));
+            if !common.is_empty() {
+                self.earn_ult(common[gen_range(0, common.len())]);
+            }
         }
     }
 
@@ -420,6 +439,10 @@ impl Game {
     // ───────────────────────── soltarla ─────────────────────────
 
     pub fn cast_ult(&mut self) {
+        if self.army_ready() {
+            self.dismiss_army();
+            return;
+        }
         if !self.ult_ready() {
             return;
         }
@@ -442,32 +465,21 @@ impl Game {
                 Data::Hole(big.clamp(b * 0.15, b * 0.85), 0.0)
             }
             Ult::Still => Data::Still(0),
-            Ult::Army => {
-                const SLOTS: [(f32, f32); 6] = [
-                    (-10.0, -34.0),
-                    (-10.0, 34.0),
-                    (-26.0, -68.0),
-                    (-26.0, 68.0),
-                    (-52.0, -20.0),
-                    (-52.0, 20.0),
-                ];
-                Data::Army(
-                    SLOTS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, s)| {
-                            let slot = vec2(s.0, s.1);
-                            Twin {
-                                pos: p + self.ahead(slot),
-                                slot,
-                                wait: 0.10 * i as f32,
-                                fire: 0.0,
-                                hue: i,
-                            }
-                        })
-                        .collect(),
-                )
-            }
+            // las seis que no traes
+            Ult::Army => Data::Army(
+                FORMS
+                    .into_iter()
+                    .filter(|f| *f != self.run.form && self.has_form(*f))
+                    .enumerate()
+                    .map(|(i, form)| Twin {
+                        form,
+                        pos: p + self.ahead(form.slot()),
+                        wait: 0.10 * i as f32,
+                        fire: 0.0,
+                        ang: self.aim,
+                    })
+                    .collect(),
+            ),
             _ => Data::Plain,
         };
         // entre más dura, menos pega por segundo: el total es el mismo
@@ -765,6 +777,32 @@ impl Game {
             self.power = Some(w);
         } else {
             self.snd(Sfx::Fading);
+            if let Some(v) = w.data.squad().filter(|_| !self.flota.sealed) {
+                // se acabó su tiempo: ahora, si quieres, sigues en otra
+                self.flota.seats = v.iter().map(|x| (x.form, x.pos)).collect();
+                self.flota.due = true;
+            }
+        }
+    }
+
+    /// ¿Ya se puede elegir nave sin esperar a que se acabe la habilidad?
+    pub fn army_ready(&self) -> bool {
+        matches!(&self.power, Some(w) if w.ult == Ult::Army && w.t > 1.2) && !self.flota.sealed
+    }
+
+    /// La boca de la RAPTORA de la escuadra, si viene.
+    pub fn squad_mouth(&self) -> Option<Vec2> {
+        let Data::Army(v) = &self.power.as_ref()?.data else {
+            return None;
+        };
+        let x = v.iter().find(|x| x.form == Form::Dino && x.wait <= 0.0)?;
+        Some(x.pos + Vec2::from_angle(x.ang) * 12.0 * SQUAD)
+    }
+
+    /// El botón otra vez: que se vayan ya, para elegir.
+    fn dismiss_army(&mut self) {
+        if let Some(w) = self.power.as_mut() {
+            w.len = w.len.min(w.t + 0.35);
         }
     }
 
@@ -883,52 +921,60 @@ impl Game {
         let p = self.player;
         let near = self.missile_targets();
         let each = dps / v.len().max(1) as f32;
+        let b = self.bounds;
         for x in v.iter_mut() {
             let was = x.wait;
             x.wait -= dt;
             if x.wait > 0.0 {
                 continue;
             }
+            let f = x.form;
             if was > 0.0 {
-                x.pos = p + self.ahead(x.slot);
-                let r = [
-                    Ramp::Cyan,
-                    Ramp::Steel,
-                    Ramp::Red,
-                    Ramp::Lime,
-                    Ramp::Gold,
-                    Ramp::Magenta,
-                ][x.hue];
-                self.parts.ring(x.pos, r, 26, 110.0, 0.45);
-                self.ring_fx(x.pos, 70.0, 0.4, r);
+                x.pos = p + self.ahead(f.slot());
+                self.parts.ring(x.pos, f.ramp(), 26, 110.0, 0.45);
+                self.ring_fx(x.pos, 70.0, 0.4, f.ramp());
                 self.snd(Sfx::Dock);
             }
-            let goal = p + self.ahead(x.slot + vec2(0.0, 3.0 * (t * 3.0 + x.hue as f32).sin()));
-            x.pos += (goal - x.pos) * (1.0 - (-9.0 * dt).exp());
+            let prey = near
+                .iter()
+                .min_by(|a, c| a.distance_squared(x.pos).total_cmp(&c.distance_squared(x.pos)))
+                .copied();
+            let sway = vec2(0.0, 3.0 * (t * 3.0 + f as usize as f32).sin());
+            let mut goal = p + self.ahead(f.slot() + sway);
+            let mut to = self.aim;
+            match (f, prey) {
+                // la que muerde se va encima del que tenga más cerca
+                (Form::Dino, Some(q)) => {
+                    let d = dir_or(q - x.pos, self.ahead(Vec2::X));
+                    goal = q - d * 52.0;
+                    to = d.to_angle();
+                }
+                (Form::War | Form::Paper, Some(q)) => to = (q - x.pos).to_angle(),
+                _ => {}
+            }
+            let goal = goal.clamp(vec2(10.0, 14.0), b - 10.0);
+            let lazy = if f == Form::Dino { 4.0 } else { 9.0 };
+            x.pos += (goal - x.pos) * (1.0 - (-lazy * dt).exp());
+            x.ang = angle_lerp(x.ang, to, 1.0 - (-9.0 * dt).exp());
             x.fire -= dt;
             if x.fire > 0.0 || len - t < 0.3 {
                 continue;
             }
             // cada una dispara a su manera
-            let nose = x.pos + self.ahead(vec2(9.0, 0.0));
-            let to = near
-                .iter()
-                .min_by(|a, c| a.distance_squared(x.pos).total_cmp(&c.distance_squared(x.pos)))
-                .map_or(self.aim, |q| (*q - x.pos).to_angle());
-            let (gap, dirs): (f32, Vec<f32>) = match x.hue {
-                0 | 1 => (0.12, vec![self.aim]),
-                2 => (0.16, vec![to]),
-                3 => (0.16, vec![to]),
-                4 => (0.30, vec![self.aim - 0.16, self.aim, self.aim + 0.16]),
-                _ => (0.22, vec![to - 0.05, to + 0.05]),
+            const PACE: f32 = 0.17;
+            x.fire = PACE * f.gap();
+            let shot = Volley {
+                at: x.pos,
+                to: x.ang,
+                dmg: each * PACE,
+                guns: 1,
+                wide: false,
+                pierce: 0,
+                bounces: 0,
+                crit: 0.0,
+                tint: 3 + f as u8,
             };
-            x.fire = gap;
-            let dmg = each * gap / dirs.len() as f32;
-            for a in dirs {
-                let mut s = Bullet::new(nose, Vec2::from_angle(a) * 330.0, 1.8, dmg);
-                s.tint = 3 + x.hue as u8;
-                self.bullets.push(s);
-            }
+            self.volley(f, &shot);
         }
     }
 
@@ -995,25 +1041,29 @@ impl Game {
                 }
             }
             Data::Army(v) => {
-                let left = 1.0 - ease(0.0, 0.4, w.len - w.t);
                 for x in v.iter().filter(|x| x.wait <= 0.0) {
+                    let f = x.form;
                     let u = (-x.wait * 2.2).min(1.0);
                     if u < 1.0 {
-                        ring(x.pos, 19.0 * (1.0 - u) + 3.0, alpha(pal(COATS[x.hue]), 1.0 - u));
+                        ring(x.pos, 19.0 * (1.0 - u) + 3.0, alpha(f.coat(), 1.0 - u));
                     }
-                    let (paint, form) = LOOKS[x.hue];
-                    let g = 1.55;
-                    let half = vec2(30.0 * g, 12.0 * g).ceil();
-                    let half = if self.heading().sin().abs() > 0.5 {
-                        Vec2::splat(half.x)
-                    } else {
-                        half
-                    };
-                    let mut q = Pose::new(half * 2.0, half, t + x.hue as f32 * 1.7);
-                    q.p[0] = vec4(self.heading(), g, form, self.bank * 2.0);
-                    q.p[1] = vec4(1.0 - u, 0.0, 0.45, (paint == 3.0) as u8 as f32);
-                    q.p[2] = vec4(1.0, left.max(1.0 - u * 1.6), paint, 1.0);
-                    big.draw(&big.ship, x.pos, &q);
+                    let g = SQUAD * f.size();
+                    let ang = x.ang - self.aim + self.heading();
+                    let look = vec4(1.0 - u, 0.0, 0.45, 0.4);
+                    let state = vec4(1.0, 1.0 - (u * 1.6).min(1.0), 0.0, 1.0);
+                    let tt = t + f as usize as f32 * 1.7;
+                    paint_ship(big, f, x.pos, ang, g, self.bank * 2.0, look, state, tt);
+                }
+                // ya puedes elegir: el aro se va cerrando
+                if self.army_ready() {
+                    let left = 1.0 - w.t / w.len;
+                    for k in 0..40 {
+                        let u = k as f32 / 40.0;
+                        if u < left {
+                            let q = p + Vec2::from_angle(u * TAU - PI * 0.5) * 21.0;
+                            draw_rectangle(q.x.floor(), q.y.floor(), 1.0, 1.0, alpha(pal(28), 0.8));
+                        }
+                    }
                 }
             }
             Data::Plain if w.ult == Ult::Glare => {
@@ -1037,16 +1087,26 @@ impl Game {
         }
         let p = self.player;
         let open = ((g - 1.0) / (HUGE - 1.0)).clamp(0.0, 1.0);
-        let half = (24.0 * g).ceil() + 6.0;
-        let mut q = Pose::new(Vec2::splat(half * 2.0), Vec2::splat(half), self.time);
-        q.p[0] = vec4(self.heading(), g, 0.0, self.bank * 2.0);
+        let f = self.run.form;
+        let (h, bank, t) = (self.heading(), self.bank * 2.0, self.time);
+        // la tuya se viste de oro; las otras ya traen lo suyo
+        let gold = if f == Form::Own { 1.0 } else { 0.0 };
+        let g = g * f.size();
         // su sombra, y ella
-        q.p[2] = vec4(open, 0.0, 3.0, 0.40);
-        mats.beasts
-            .draw(&mats.beasts.ship, p + vec2(4.0, 7.0) * (0.4 + 0.3 * g), &q);
-        q.p[1] = vec4(0.35 * (1.0 - open), 0.0, 1.0, 1.0);
-        q.p[2] = vec4(open, 0.0, 1.0, 1.0);
-        mats.beasts.draw(&mats.beasts.ship, p, &q);
+        let below = p + vec2(4.0, 7.0) * (0.4 + 0.3 * g);
+        paint_ship(
+            &mats.beasts,
+            f,
+            below,
+            h,
+            g,
+            bank,
+            Vec4::ZERO,
+            vec4(open, 0.0, 3.0, 0.40),
+            t,
+        );
+        let look = vec4(0.35 * (1.0 - open), 0.0, 1.0, 1.0);
+        paint_ship(&mats.beasts, f, p, h, g, bank, look, vec4(open, 0.0, gold, 1.0), t);
         true
     }
 
@@ -1104,16 +1164,25 @@ impl Game {
                 big.draw(&big.pit, at + mid, &q);
             }
             Ult::Army => {
-                for (i, (paint, form)) in LOOKS.into_iter().enumerate() {
+                // las seis que no traes, cada una en su lugar
+                let mates = FORMS
+                    .into_iter()
+                    .rev()
+                    .filter(|f| *f != self.run.form && self.has_form(*f));
+                for (i, f) in mates.take(6).enumerate() {
                     let c = vec2(
-                        size.x * (0.20 + 0.30 * (i / 2) as f32) + if i % 2 == 0 { 0.0 } else { 12.0 },
+                        size.x * (0.19 + 0.30 * (i / 2) as f32) + if i % 2 == 0 { 0.0 } else { 12.0 },
                         size.y * if i % 2 == 0 { 0.27 } else { 0.74 } + 1.5 * (t * 2.0 + i as f32).sin(),
                     );
                     let mut q = Pose::new(size, c, t + i as f32 * 1.7);
-                    q.p[0] = vec4(0.0, size.y / 64.0 * 1.55, form, 0.0);
-                    q.p[1] = vec4(0.0, 0.0, 0.4, (paint == 3.0) as u8 as f32);
-                    q.p[2] = vec4(1.0, 0.0, paint, 1.0);
-                    big.draw(&big.ship, at + c, &q);
+                    let own = matches!(f, Form::Own | Form::Eclipse);
+                    let dark = f == Form::Eclipse;
+                    let g = size.y / 64.0 * 1.42 * f.size().min(1.0);
+                    let which = if own { dark as u8 as f32 } else { f as usize as f32 };
+                    q.p[0] = vec4(0.0, g, which, 0.0);
+                    q.p[1] = vec4(0.0, 0.0, 0.4, 0.4);
+                    q.p[2] = vec4(1.0, 0.0, if dark { 6.0 } else { 0.0 }, 1.0);
+                    big.draw(if own { &big.ship } else { &big.fleet }, at + c, &q);
                 }
             }
             Ult::Giant => {
@@ -1212,13 +1281,12 @@ impl Game {
         let gone = ((t - 0.62) / 0.23).max(0.0);
         let x = -90.0 + (vw * 0.24 + 90.0) * run + 26.0 * t + vw * 1.6 * gone * gone;
         let g = (vh / 270.0 * 5.4).clamp(4.2, 7.0);
-        let half = vec2(30.0 * g, 13.0 * g).ceil();
         let at = vec2(x, cy - tilt * (x / vw * 2.0 - 1.0) + 2.0 * (t * 30.0).sin());
-        let mut q = Pose::new(half * 2.0, half, self.time + t * 3.0);
-        q.p[0] = vec4(-0.06, g, foe as u8 as f32, 0.0);
-        q.p[1] = vec4(0.8 * (1.0 - ease(0.0, 0.14, t)), 0.0, 0.7 + 0.5 * gone.min(1.0), 0.0);
-        q.p[2] = vec4(ease(0.16, 0.34, t), 0.0, if foe { 2.0 } else { 0.0 }, 1.0);
-        mats.beasts.draw(&mats.beasts.ship, at, &q);
+        let form = if foe { self.foe_form() } else { self.run.form };
+        let g = g * if form == Form::Own { 1.0 } else { 0.86 };
+        let look = vec4(0.8 * (1.0 - ease(0.0, 0.14, t)), 0.0, 0.7 + 0.5 * gone.min(1.0), 0.0);
+        let state = vec4(ease(0.16, 0.34, t), 0.0, if foe { 2.0 } else { 0.0 }, 1.0);
+        paint_ship(&mats.beasts, form, at, -0.06, g, 0.0, look, state, self.time + t * 3.0);
         gl_use_material(&mats.ui);
         // el nombre, y su marca detrás
         let nx = vw * 0.66 + 40.0 * (1.0 - ease(0.05, 0.24, t)) - 10.0 * t;
@@ -1322,6 +1390,14 @@ impl Game {
             u.ramp(),
             if ready || self.power.is_some() { 1.0 } else { 0.42 },
         );
+        if self.army_ready() {
+            // otra vez el botón, y eliges nave de una vez
+            gl_use_material(&mats.text_ui);
+            let s = "ELIGE";
+            let y = c.y - r - 6.0 + ((t * 5.0).sin() * 1.4).round();
+            txt.draw(s, (c.x - txt.width(s, 8) * 0.5 + 1.0).round(), y, 8, WHITE);
+            gl_use_material(&mats.ui);
+        }
         if ready && !self.pad.enabled {
             gl_use_material(&mats.text_ui);
             let w = txt.width("E", 8);
@@ -1478,7 +1554,7 @@ impl Game {
             }
             Data::Army(x) => {
                 for a in x.iter().filter(|a| a.wait <= 0.0) {
-                    let c = pal(COATS[a.hue]);
+                    let c = a.form.coat();
                     put(a.pos, 40.0, vec3(c.r, c.g, c.b), 0.6);
                 }
             }

@@ -4,7 +4,8 @@
 //! Cómo se juega:
 //! * La nave dispara sola. Te mueves arrastrando el dedo en cualquier parte de la pantalla:
 //!   la nave se mueve lo mismo que tu dedo (sin palanca que se desplace).
-//! * Solo el punto blanco del centro de la nave recibe daño. Pasar rozando las balas
+//! * Solo el punto blanco del centro de la nave recibe daño: es más grande en las naves más
+//!   grandes. Pasar rozando las balas
 //!   enemigas carga el Pulso y sube el multiplicador.
 //! * Con el Pulso lleno, un segundo dedo (o Espacio) lo suelta: una onda que borra balas.
 //!   No hay bombas guardadas: el Pulso se gana jugando al filo.
@@ -21,6 +22,8 @@ use crate::efectos::{Debris, Fx};
 use crate::eventos::*;
 use crate::expediente::{adapt, Expediente, Lesson, Study};
 use crate::flaqueza::{Blow, Weak};
+pub use crate::flota::hitbox;
+use crate::flota::{Flota, Form, Shot, Volley};
 use crate::forja::*;
 use crate::gfx::*;
 use crate::grieta::{Phase, Rift, World};
@@ -51,11 +54,14 @@ pub const CORE_FIRST: usize = COPY_FIRST + crate::dentro::COPIES;
 pub const COMET_ID: usize = CORE_FIRST + BIG_CORES.len();
 /// La nave del otro, en la travesía entre dos.
 pub const MATE_ID: usize = COMET_ID + 1;
+/// Tus otras versiones, y las copias de cada una.
+pub const FORM_FIRST: usize = MATE_ID + 1;
+pub const FORM_COPY_FIRST: usize = FORM_FIRST + 7;
 /// Tinte de las balas que manda el otro contra tu jefe.
 pub const MATE_SHOT: u8 = 10;
 
-/// Radio del punto que recibe daño y del roce que carga el Pulso.
-pub const HITBOX: f32 = 2.0;
+/// Hasta dónde rozan las balas que cargan el Pulso, en la nave de siempre. (El punto que recibe
+/// daño depende de cuál traes: `hitbox()`.)
 pub const GRAZE: f32 = 11.0;
 /// Solo para pruebas: la nave no recibe daño.
 const GOD: bool = option_env!("PULSO_GOD").is_some();
@@ -109,8 +115,15 @@ pub struct Bullet {
     /// Lanza solar: enorme y atraviesa casi todo.
     pub big: bool,
     /// 0 normal, 1 cruzó un muro de cristal y ya se partió en colores, 2 pluma del Fénix,
-    /// 3 a 8 de tus otras versiones, 9 de la nave colosal.
+    /// 3 a 9 de tus otras versiones y de la nave colosal.
     pub tint: u8,
+    /// Cómo vuela: cada una de tus naves dispara distinto.
+    pub kind: Shot,
+    pub age: f32,
+    /// Segundos en los que no pega (acaba de atravesar algo).
+    pub cool: f32,
+    /// Dónde dobló en esquina, y hacia dónde iba antes.
+    pub bend: Option<(Vec2, Vec2)>,
 }
 
 impl Bullet {
@@ -126,6 +139,10 @@ impl Bullet {
             crit: false,
             big: false,
             tint: 0,
+            kind: Shot::Plain,
+            age: 0.0,
+            cool: 0.0,
+            bend: None,
         }
     }
 }
@@ -153,6 +170,8 @@ pub struct EBullet {
     pub seed: Option<(f32, u8)>,
     /// Perforante: rompe el escudo y además pega.
     pub drill: bool,
+    /// Dardo de papel del reverso: segundos que le faltan para dar la vuelta (0 = no la da).
+    pub flip: f32,
 }
 
 pub struct Wave {
@@ -528,6 +547,8 @@ pub enum PickKind {
     Gift,
     /// Entre dos: esperando a que termine de elegir.
     Wait,
+    /// Con cuál de tus otras versiones sigues.
+    Ship,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -644,6 +665,18 @@ pub struct Run {
     pub ult: Option<Ult>,
     pub ult_lv: u8,
     pub ult_charge: f32,
+    /// Con cuál de tus versiones vuelas, cuántas veces cambiaste y cuáles has traído (un bit cada
+    /// una).
+    pub form: Form,
+    pub swaps: u32,
+    pub flown: u8,
+    /// La legendaria: si ya la sacaste, cuántas veces abriste su agujero negro y cuántos segundos
+    /// en total. De eso se acuerda el Corazón.
+    pub dark: crate::eclipse::Dark,
+    pub pits: u32,
+    pub abuse: f32,
+    /// Cuántas veces te la dejó.
+    pub spared: u32,
 }
 
 /// Lo que pasó en un escenario, para medir: no cambia nada del juego.
@@ -750,6 +783,13 @@ impl Run {
             ult: None,
             ult_lv: 0,
             ult_charge: 0.0,
+            form: Form::Own,
+            swaps: 0,
+            flown: 1,
+            dark: Default::default(),
+            pits: 0,
+            abuse: 0.0,
+            spared: 0,
         }
     }
 
@@ -874,6 +914,8 @@ pub struct Game {
     pub boss: Option<Box<dyn Jefe>>,
     /// Los jefes de los planetas nuevos (`titanes.rs`).
     pub fenix: crate::fenix::Fenix,
+    pub flota: Flota,
+    pub hangar: Option<crate::hangar::Hangar>,
     /// La definitiva que está pasando, el corte que la anuncia y las que ganaste sin elegir.
     pub power: Option<Power>,
     pub cut: f32,
@@ -1053,6 +1095,8 @@ impl Game {
             events: Vec::new(),
             boss: None,
             fenix: Default::default(),
+            flota: Flota::default(),
+            hangar: None,
             power: None,
             cut: 0.0,
             spoils: Vec::new(),
@@ -1171,6 +1215,8 @@ impl Game {
         let seed = crate::guion::seed().map_or(seed, |s| s as u32);
         rand::srand(seed as u64);
         self.run = Run::new(seed);
+        self.flota = Flota::default();
+        self.hangar = None;
         self.power = None;
         self.cut = 0.0;
         self.spoils.clear();
@@ -1215,6 +1261,7 @@ impl Game {
             self.cards.clear();
             self.zaps.clear();
         }
+        self.flota.clear();
         self.x = Extra::default();
         self.nova = Nova::default();
         self.hole = Hoyo::default();
@@ -1365,7 +1412,7 @@ impl Game {
     }
 
     /// Vuelve a la acción después de elegir una tarjeta a media oleada.
-    fn resume_play(&mut self) {
+    pub fn resume_play(&mut self) {
         self.mid_pick = false;
         self.mode = Mode::Play;
         self.invuln = self.invuln.max(1.6);
@@ -1410,6 +1457,7 @@ impl Game {
             }
             PickKind::Gift => self.duo_give(i),
             PickKind::Wait => {}
+            PickKind::Ship => self.hangar_pick(i),
             PickKind::Route => {
                 if self.duo_on() {
                     self.duo_pick(i);
@@ -1455,6 +1503,12 @@ impl Game {
     /// Empieza otra vuelta, una capa más afuera.
     pub fn next_lap(&mut self) {
         self.run.lap += 1;
+        // en la vuelta que sigue, la cuenta empieza de cero (y si te la quitaron, volvió a caer)
+        self.run.abuse = 0.0;
+        self.run.pits = 0;
+        if self.run.dark == crate::eclipse::Dark::Taken {
+            self.run.dark = crate::eclipse::Dark::Falling;
+        }
         self.run.visited.clear();
         self.run.slammed = false;
         self.run.seen.clear();
@@ -1706,7 +1760,7 @@ impl Game {
         let (dc, dr) = self.ult_button();
         let near = p.distance(dc) < p.distance(uc) + dr - ur;
         if self.run.ult.is_some() && near && p.distance(dc) < dr + 10.0 {
-            if self.ult_ready() {
+            if self.ult_ready() || self.army_ready() {
                 self.orden.ulti = true;
                 return;
             }
@@ -1716,7 +1770,7 @@ impl Game {
                 return;
             }
         }
-        if self.pulse >= 1.0 && p.distance(uc) < ur + 6.0 {
+        if (self.pulse >= 1.0 || self.pit_open()) && p.distance(uc) < ur + 6.0 {
             self.orden.pulso = true;
             return;
         }
@@ -1908,6 +1962,8 @@ impl Game {
     }
 
     pub fn charge_pulse(&mut self, k: f32) {
+        // la tuya es la que mejor lo carga: a las demás les cuesta un 30% más
+        let k = if self.run.form == Form::Own { k } else { k / 1.3 };
         let before = self.pulse.floor();
         self.pulse = (self.pulse + k).min(self.pulse_max());
         if self.pulse.floor() > before {
@@ -1969,6 +2025,9 @@ impl Game {
         let mut v: Vec<(Vec2, f32)> = self.holes.iter().map(|h| (h.pos, h.strength())).collect();
         if self.in_nova() && self.nova.hole > 0.05 {
             v.push((self.nova.core, self.nova.hole));
+        }
+        if let Some(p) = self.flota.pit.as_ref().filter(|p| p.r() > 2.0) {
+            v.push((p.pos, p.r() / 17.0));
         }
         if self.in_hole() && self.nova.act == Act::Maw {
             // la singularidad dobla la luz a su alrededor; menos mientras más chica
@@ -2076,6 +2135,7 @@ impl Game {
 
     pub fn update(&mut self, real_dt: f32) {
         self.clock += real_dt as f64;
+        crate::flota::set_hitbox(self.run.form.hit());
         self.update_duo(real_dt);
         if self.paused || self.mode == Mode::Pick || self.duo_lost_signal() {
             if self.mode == Mode::Pick {
@@ -2083,6 +2143,7 @@ impl Game {
                 self.flash = (self.flash - real_dt * 2.5).max(0.0);
                 self.shake = 0.0;
                 self.fx.update(real_dt);
+                self.update_hangar(real_dt);
             }
             self.orden.arrastre = Vec2::ZERO;
             return;
@@ -2156,6 +2217,10 @@ impl Game {
                 self.update_fenix(real_dt);
                 if self.mode == Mode::Play {
                     self.update_power(dt);
+                }
+                self.flota.wait -= dt;
+                if self.flota.due && self.flota.wait <= 0.0 && self.hangar_ok() {
+                    self.open_hangar();
                 }
             }
             Mode::Over => {
@@ -2692,6 +2757,7 @@ impl Game {
             self.player += d / l * (3200.0 * s / (l * l)).min(60.0) * dt;
         }
         self.breach_pull(dt);
+        self.form_drift(dt);
         // una élite voraz te jala hacia ella
         for f in self.foes.iter().filter(|f| f.has(Affix::Vortex) && f.t > 1.5) {
             self.player += dir_or(f.ship.pos - self.player, Vec2::X) * 26.0 * dt;
@@ -2702,7 +2768,7 @@ impl Game {
         let rects: Vec<Rect> = self.blocks.iter().map(|bl| bl.rect).collect();
         let mut v = Vec2::ZERO;
         let hard = self.run.zone == Zone::Station || self.blocks.iter().any(|bl| bl.press.is_some());
-        if push_out(&mut self.player, &mut v, 4.0, &rects) && hard {
+        if push_out(&mut self.player, &mut v, 2.0 + hitbox(), &rects) && hard {
             self.hurt_by(Blow::Wall);
         }
         if self.nest.grow > 0.0 {
@@ -2750,6 +2816,7 @@ impl Game {
             );
         }
         self.fire(dt);
+        self.update_form(dt);
         // drones que siguen a la nave
         let aim = self.aim;
         for (i, o) in self.options.iter_mut().enumerate() {
@@ -2765,7 +2832,7 @@ impl Game {
             lead = *c;
         }
         // Pulso
-        if self.orden.pulso && self.pulse >= 1.0 && self.pulse_ring.is_none() {
+        if self.orden.pulso && self.pulse_ring.is_none() && !self.pit_key() && self.pulse >= 1.0 {
             self.release_pulse();
         }
         if self.second_wave && self.pulse_ring.is_none() {
@@ -2818,9 +2885,12 @@ impl Game {
                 }
             }
         } else if self.fire_cd <= 0.0 {
-            self.fire_cd = interval;
+            // las que tiran más despacio pegan más fuerte: por segundo sale parecido
+            let form = self.run.form;
+            let gap = form.gap();
+            self.fire_cd = interval * gap;
             self.shot_n += 1;
-            self.snd(Sfx::Shoot);
+            self.shot_sound();
             let pattern: &[(f32, f32)] = match self.run.cannon {
                 1 => &[(0.0, 0.0)],
                 2 => &[(-3.0, 0.0), (3.0, 0.0)],
@@ -2835,7 +2905,23 @@ impl Game {
             };
             let lance = self.run.sun_lance && self.shot_n % 5 == 0;
             for (g, to) in &guns {
-                for &(oy, a) in pattern.iter().chain(fan) {
+                if form != Form::Own {
+                    self.volley(
+                        form,
+                        &Volley {
+                            at: *g,
+                            to: *to,
+                            dmg,
+                            guns: self.run.cannon,
+                            wide: !fan.is_empty(),
+                            pierce,
+                            bounces,
+                            crit: self.run.crit,
+                            tint: 0,
+                        },
+                    );
+                }
+                for &(oy, a) in pattern.iter().chain(fan).filter(|_| form == Form::Own) {
                     let crit = gen_range(0.0, 1.0) < self.run.crit;
                     let mut b = Bullet::new(
                         *g + rot(vec2(7.0, oy), *to),
@@ -2851,7 +2937,7 @@ impl Game {
                 }
                 if lance {
                     let d = Vec2::from_angle(*to);
-                    let mut b = Bullet::new(*g + d * 10.0, d * 420.0, 1.5, dmg * 4.0);
+                    let mut b = Bullet::new(*g + d * 10.0, d * 420.0, 1.5, dmg * 4.0 * gap);
                     b.pierce = 12;
                     b.big = true;
                     b.side = false;
@@ -2868,7 +2954,7 @@ impl Game {
                         *c + rot(vec2(5.0, oy) * copy_scale(i), aim),
                         Vec2::from_angle(aim + a) * 340.0,
                         1.5,
-                        dmg * k,
+                        dmg * k * gap,
                     );
                     b.pierce = pierce;
                     b.bounces = bounces;
@@ -2876,15 +2962,17 @@ impl Game {
                 }
             }
             // fogonazo en la punta
-            self.parts.spark(
-                self.player + self.ahead(vec2(9.0, 0.0)),
-                self.ahead(vec2(gen_range(40.0, 80.0), gen_range(-20.0, 20.0))),
-                0.08,
-                6.0,
-                Ramp::Gold,
-                1,
-                true,
-            );
+            if form == Form::Own {
+                self.parts.spark(
+                    self.player + self.ahead(vec2(9.0, 0.0)),
+                    self.ahead(vec2(gen_range(40.0, 80.0), gen_range(-20.0, 20.0))),
+                    0.08,
+                    6.0,
+                    Ramp::Gold,
+                    1,
+                    true,
+                );
+            }
         }
         self.side_cd -= dt;
         if self.side_cd <= 0.0 {
@@ -3017,6 +3105,7 @@ impl Game {
     fn release_pulse(&mut self) {
         self.note_pulse();
         self.pulse -= 1.0;
+        self.open_pit();
         if !self.pulse_stays() {
             // entre dos, tu Pulso estalla en el mundo del otro
             self.run.mind.feel(0.25);
@@ -3028,10 +3117,12 @@ impl Game {
         self.run.mind.feel(0.25);
         self.second_wave = self.run.double_wave;
         self.wave_from(self.player);
-        self.banner("¡PULSO!", "", Ramp::Cyan);
+        if self.run.form != Form::Eclipse {
+            self.banner("¡PULSO!", "", Ramp::Cyan);
+        }
     }
 
-    fn wave_from(&mut self, c: Vec2) {
+    pub fn wave_from(&mut self, c: Vec2) {
         let max = if self.run.overload { 900.0 } else { 170.0 };
         self.pulse_ring = Some((c, 0.0, max));
         self.push_wave(c, 2.4, 380.0);
@@ -3084,6 +3175,11 @@ impl Game {
             self.run.tally.sharp += 1;
             self.parts.burst(p, Ramp::Gold, 18, 160.0, 0.4);
         }
+        if self.form_burns() {
+            self.hull -= 1;
+            self.float_text(p + vec2(0.0, -22.0), "¡SE QUEMA!", Ramp::Fire);
+            self.parts.burst(p, Ramp::Fire, 40, 120.0, 0.8);
+        }
         self.snd(Sfx::Hurt);
         self.hull -= 1;
         self.run.clean = 0.0;
@@ -3094,12 +3190,13 @@ impl Game {
             // para ajustar la dificultad: qué estaba pasando en cada golpe
             let ev: Vec<&str> = self.events.iter().map(|e| e.kind.name()).collect();
             println!(
-                "GOLPE t={:.0} {:?} {:?} {:.0}s casco={} naves={} balas={} {} [{:?}] {}",
+                "GOLPE t={:.0} {:?} {:?} {:.0}s casco={} nave={:?} naves={} balas={} {} [{:?}] {}",
                 self.run.time,
                 self.run.zone,
                 self.stage,
                 self.stage_t,
                 self.hull,
+                self.run.form,
                 self.foes.len(),
                 self.ebullets.len(),
                 ev.join("+"),
@@ -3201,6 +3298,7 @@ impl Game {
                 }
             }
         }
+        self.guide_shots(pdt);
         self.bullets.retain(|bl| {
             bl.life > 0.0 && bl.pos.x > -10.0 && bl.pos.x < b.x + 10.0 && bl.pos.y > -10.0 && bl.pos.y < b.y + 10.0
         });
@@ -3246,6 +3344,19 @@ impl Game {
                 // las chispas de un cohete se frenan y caen un poco
                 e.vel *= (1.0 - 1.15 * dt).max(0.0);
                 e.vel.y += 7.0 * dt;
+            }
+            if e.flip > 0.0 {
+                // se frena, se detiene un instante y regresa por donde vino
+                let was = e.flip;
+                e.flip -= dt;
+                let v = |t: f32| (t / 0.45).clamp(-1.0, 1.0);
+                if e.flip > 0.0 {
+                    e.vel *= (v(e.flip) / v(was).max(0.05)).max(0.05);
+                } else {
+                    e.flip = 0.0;
+                    e.vel = -dir_or(e.vel, Vec2::X) * 128.0;
+                    e.grazed = false;
+                }
             }
             // lo que cae se frena, se pone rojo y casi no llega
             e.pos += e.vel * dt * slow(e.pos);
@@ -3513,6 +3624,7 @@ impl Game {
                     && self.coraza.drill > 0.0
                     && self.stage == Stage::Boss
                     && matches!(kind, ShotKind::Dot | ShotKind::Orb | ShotKind::Needle),
+                flip: 0.0,
             });
         }
     }
@@ -5196,11 +5308,12 @@ impl Game {
                 let bl = &self.bullets[i];
                 (bl.pos, bl.dmg, bl.vel)
             };
-            if self.bullets[i].life <= 0.0 {
+            if self.bullets[i].life <= 0.0 || self.bullets[i].cool > 0.0 {
                 i += 1;
                 continue;
             }
-            let r = if self.bullets[i].big { 5.0 } else { 1.0 };
+            let (kind, age) = (self.bullets[i].kind, self.bullets[i].age);
+            let r = if self.bullets[i].big { 5.0 } else { kind.radius(age) };
             self.tool = match self.bullets[i].tint {
                 2..=9 => Tool::Power,
                 _ if self.bullets[i].side => Tool::Drone,
@@ -5220,6 +5333,13 @@ impl Game {
                         let n = if self.run.tempest { 3 } else { 1 };
                         self.zap_from(p, 78.0, n, dmg * 0.8);
                     }
+                }
+                if kind != Shot::Plain {
+                    if self.shot_lands(i, p) {
+                        self.bullets[i].life = 0.0;
+                    }
+                    i += 1;
+                    continue;
                 }
                 let bl = &mut self.bullets[i];
                 if bl.pierce > 0 {
@@ -5266,11 +5386,12 @@ impl Game {
             return;
         }
         let p = self.player;
-        // chispas y cápsulas
+        // chispas y cápsulas: una nave grande las alcanza desde más lejos
+        let wide = 2.0 * (hitbox() - 2.0).max(0.0);
         let mut got = 0u32;
         let mut big = 0u32;
         self.gems.retain(|g| {
-            if g.pos.distance(p) < 7.0 {
+            if g.pos.distance(p) < 7.0 + wide {
                 got += 1;
                 if g.big {
                     big += 1;
@@ -5291,7 +5412,7 @@ impl Game {
         }
         let mut collected = Vec::new();
         self.pickups.retain(|k| {
-            if k.pos.distance(p) < 11.0 {
+            if k.pos.distance(p) < 11.0 + wide {
                 collected.push(k.current());
                 false
             } else {
@@ -5366,8 +5487,10 @@ impl Game {
                 self.parts.burst(q, Ramp::Steel, 4, 50.0, 0.2);
             }
         }
+        self.form_guard();
         // balas enemigas: roce y golpe
         let mut hurt: Option<Blow> = None;
+        let (hit, brush) = (hitbox(), self.run.form.graze());
         let mut grazes = Vec::new();
         self.coraza.sharp = false;
         self.blame = 0;
@@ -5377,7 +5500,7 @@ impl Game {
         let ally = if self.rift.friendly(ally) { ally } else { 0 };
         for e in self.ebullets.iter_mut().filter(|e| ally == 0 || e.team != ally) {
             let d = e.pos.distance(p);
-            if !ghost && d < HITBOX + e.kind.radius() * 0.6 {
+            if !ghost && d < hit + e.kind.radius() * 0.6 {
                 self.coraza.sharp |= e.drill;
                 hurt = Some(match e.kind {
                     ShotKind::Fire | ShotKind::Ember(_) => Blow::Fire,
@@ -5386,7 +5509,7 @@ impl Game {
                 });
                 blame = e.gene;
                 e.life = 0.0;
-            } else if !e.grazed && d < GRAZE {
+            } else if !e.grazed && d < brush {
                 e.grazed = true;
                 grazes.push(e.pos);
                 self.run.lin.credit(e.gene, 0, 1, 0.0);
@@ -5394,10 +5517,11 @@ impl Game {
         }
         for g in grazes {
             self.graze(g);
+            self.form_graze(g);
         }
         // haces activos
         for bm in &self.beams {
-            if bm.active() && seg_dist(p, bm.a, bm.b) < HITBOX + bm.width * 0.5 {
+            if bm.active() && seg_dist(p, bm.a, bm.b) < hitbox() + bm.width * 0.5 {
                 hurt = Some(Blow::Beam);
                 blame = bm.gene;
                 // una lanza dorada también atraviesa el escudo
@@ -5405,7 +5529,7 @@ impl Game {
             }
         }
         for pr in &self.pairs {
-            if pr.laser_on() && seg_dist(p, pr.a, pr.b) < HITBOX + 1.0 {
+            if pr.laser_on() && seg_dist(p, pr.a, pr.b) < hitbox() + 1.0 {
                 hurt = Some(Blow::Beam);
             }
         }
@@ -5423,7 +5547,7 @@ impl Game {
             }
             if s.solid() && !s.dead && s.pos.distance(p) < s.reach + 3.0 {
                 path.clear();
-                if s.root.hit_path(s.pos, s.ang, p, HITBOX - 1.0, &mut path) {
+                if s.root.hit_path(s.pos, s.ang, p, hitbox() - 1.0, &mut path) {
                     hurt = Some(if f.role == Role::Drone {
                         Blow::Swarm
                     } else {
@@ -5437,34 +5561,34 @@ impl Game {
             hurt = Some(k);
         }
         for m in &self.meteors {
-            if m.pos.distance(p) < m.radius() * 0.85 + HITBOX {
+            if m.pos.distance(p) < m.radius() * 0.85 + hitbox() {
                 hurt = Some(Blow::Rock);
             }
         }
         if let Some(boss) = self.boss.as_ref().filter(|_| !self.staging()) {
             let mut v = Vec::new();
             boss.bodies(&mut v);
-            if v.iter().any(|(c, r)| c.distance(p) < *r + HITBOX) {
+            if v.iter().any(|(c, r)| c.distance(p) < *r + hitbox()) {
                 hurt = Some(Blow::Crash);
             }
         }
         for j in &self.jellies {
-            if j.pos.distance(p) < 6.0 + HITBOX {
+            if j.pos.distance(p) < 6.0 + hitbox() {
                 hurt = Some(Blow::Swarm);
             }
         }
         for s in &self.shards {
-            if s.pos.distance(p) < SHARD_R[s.level as usize] * 0.8 + HITBOX {
+            if s.pos.distance(p) < SHARD_R[s.level as usize] * 0.8 + hitbox() {
                 hurt = Some(Blow::Swarm);
             }
         }
         for n in &self.nodes {
-            if n.pos.distance(p) < 5.0 + HITBOX {
+            if n.pos.distance(p) < 5.0 + hitbox() {
                 hurt = Some(Blow::Crash);
             }
         }
         for g in &self.globs {
-            if g.warn <= 0.0 && g.pos.distance(p) < 3.0 + HITBOX {
+            if g.warn <= 0.0 && g.pos.distance(p) < 3.0 + hitbox() {
                 hurt = Some(Blow::Fire);
             }
         }
@@ -6087,6 +6211,7 @@ impl Game {
             let more = (gen_range(0.0, 1.0) < 0.12 * self.run.alert) as u32;
             self.spawn_gems(d.pos, more + if d.part == Part::Core { 3 } else { 1 });
             self.charge_pulse(0.003);
+            self.form_meal(d.pos);
             if self.run.shrapnel {
                 let a0 = gen_range(0.0, TAU);
                 for k in 0..4 {

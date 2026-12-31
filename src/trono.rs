@@ -514,7 +514,7 @@ impl Game {
         let p = self.player;
         let shake = if th.hit > 0.0 { rand_dir() } else { Vec2::ZERO };
         atlas.draw_big(
-            PLAYER_ID,
+            self.run.form.hull(),
             p + vec2(6.0, 12.0),
             self.heading(),
             g,
@@ -540,7 +540,7 @@ impl Game {
             }
         }
         ring(p, 30.0 * g / 3.0, alpha(pal(27), 0.7));
-        atlas.draw_big(PLAYER_ID, p + shake, self.heading(), g, c);
+        atlas.draw_big(self.run.form.hull(), p + shake, self.heading(), g, c);
         let l = 12.0 + 7.0 * (t * 36.0).sin().abs();
         line(p + vec2(17.0, 0.0), p + vec2(17.0 + l, 0.0), 6.0, pal(17));
         line(p + vec2(17.0, 0.0), p + vec2(17.0 + l * 0.6, 0.0), 3.0, pal(18));

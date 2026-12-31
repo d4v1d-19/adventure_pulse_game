@@ -4,6 +4,7 @@
 use crate::dibujo::frame;
 use crate::dibujo_mente::wrap;
 use crate::expediente::ALL_PAGES;
+use crate::flota::{paint_ship, Form};
 use crate::gfx::*;
 use crate::iconos::draw_icon;
 use crate::juego::*;
@@ -39,7 +40,8 @@ impl Game {
         self.draw_dossier(txt, mats);
         let Some([l, r]) = self.pause_boxes() else { return };
         self.draw_what_hurts(txt, mats, l);
-        self.draw_my_power(txt, mats, r);
+        let y = self.draw_my_power(txt, mats, r);
+        self.draw_my_ship(txt, mats, Rect::new(r.x, y + 5.0, r.w, 0.0));
         gl_use_material(&mats.ui);
     }
 
@@ -165,8 +167,8 @@ impl Game {
         }
     }
 
-    /// Tu definitiva: qué hace, de qué nivel es y cuánto le falta.
-    fn draw_my_power(&self, txt: &Txt, mats: &Mats, r: Rect) {
+    /// Tu definitiva: qué hace, de qué nivel es y cuánto le falta. Devuelve dónde termina.
+    fn draw_my_power(&self, txt: &Txt, mats: &Mats, r: Rect) -> f32 {
         let put = |s: &str, x: f32, y: f32, c: Color| {
             gl_use_material(&mats.text_ui);
             txt.draw(s, x.round(), y.round(), 8, c);
@@ -174,11 +176,12 @@ impl Game {
         };
         let Some(u) = self.run.ult else {
             let rows = wrap(txt, "VENCE A UN JEFE PARA QUEDARTE CON SU PODER", r.w - 12.0);
-            self.sheet(txt, mats, r, 21.0 + 10.0 * rows.len() as f32, "TU DEFINITIVA", pal(18));
+            let h = 21.0 + 10.0 * rows.len() as f32;
+            self.sheet(txt, mats, r, h, "TU DEFINITIVA", pal(18));
             for (i, s) in rows.iter().enumerate() {
                 put(s, r.x + 6.0, r.y + 25.0 + 10.0 * i as f32, pal(20));
             }
-            return;
+            return r.y + h;
         };
         let c = ramp_color(u.ramp(), 0.7);
         let name = wrap(txt, u.name(), r.w - 32.0);
@@ -216,5 +219,39 @@ impl Game {
             3.0,
             c,
         );
+        r.y + h
+    }
+
+    /// En cuál de tus versiones vas: su dibujo y su ventaja.
+    fn draw_my_ship(&self, txt: &Txt, mats: &Mats, r: Rect) {
+        let f = self.run.form;
+        if f == Form::Own && self.run.swaps == 0 {
+            return;
+        }
+        let rows = wrap(txt, f.perk(), r.w - 52.0);
+        let h = (20.0 + 9.0 * rows.len() as f32).max(47.0);
+        // abajo va el expediente
+        if r.y + h > self.screen.y - 69.0 {
+            return;
+        }
+        self.sheet(txt, mats, r, h, f.name(), f.coat());
+        let at = vec2(r.x + 25.0, r.y + 16.0 + (h - 16.0) * 0.5);
+        let look = vec4(0.0, 0.0, 0.4, 0.3);
+        paint_ship(
+            &mats.beasts,
+            f,
+            at,
+            0.0,
+            1.35 * f.size().min(1.0),
+            0.0,
+            look,
+            vec4(0.6, 0.0, 0.0, 1.0),
+            self.time,
+        );
+        gl_use_material(&mats.text_ui);
+        for (i, s) in rows.iter().enumerate() {
+            txt.draw(s, r.x + 48.0, (r.y + 23.0 + 9.0 * i as f32).round(), 8, pal(12));
+        }
+        gl_use_material(&mats.ui);
     }
 }

@@ -1549,7 +1549,7 @@ impl Game {
         if self.dance_touch(p) {
             return Some(Blow::Crash);
         }
-        if let Some(h) = self.hazards.iter().find(|h| seg_dist(p, h.a, h.b) < h.r + HITBOX) {
+        if let Some(h) = self.hazards.iter().find(|h| seg_dist(p, h.a, h.b) < h.r + hitbox()) {
             return Some(h.blow);
         }
         if let Some(k) = self.rift_touch(p).or_else(|| self.titan_touch(p)) {
@@ -1559,7 +1559,7 @@ impl Game {
             return Some(Blow::Fire);
         }
         let x = &self.x;
-        if x.fish.iter().any(|f| f.pos.distance(p) < 2.0 + HITBOX) {
+        if x.fish.iter().any(|f| f.pos.distance(p) < 2.0 + hitbox()) {
             return Some(Blow::Swarm);
         }
         for c in &x.corals {
@@ -1569,7 +1569,7 @@ impl Game {
             let mut hit = false;
             if let Some(r) = &c.root {
                 r.walk(c.base, c.ang, 0, &mut |a, b, d, _| {
-                    hit |= seg_dist(p, a, b) < HITBOX + if d < 2 { 1.5 } else { 0.8 };
+                    hit |= seg_dist(p, a, b) < hitbox() + if d < 2 { 1.5 } else { 0.8 };
                 });
             }
             if hit {
@@ -1578,23 +1578,23 @@ impl Game {
         }
         if x.comets
             .iter()
-            .any(|c| c.warn <= 0.0 && c.pos.distance(p) < 13.0 + HITBOX)
+            .any(|c| c.warn <= 0.0 && c.pos.distance(p) < 13.0 + hitbox())
         {
             return Some(Blow::Rock);
         }
-        if x.suns.iter().any(|s| s.pos.distance(p) < s.radius() * 0.85 + HITBOX) {
+        if x.suns.iter().any(|s| s.pos.distance(p) < s.radius() * 0.85 + hitbox()) {
             return Some(Blow::Fire);
         }
         for a in x.plasma.iter().filter(|a| a.grow() > 0.15) {
             let pts = a.points(self.bounds, false);
-            if pts.windows(2).any(|w| seg_dist(p, w[0], w[1]) < 2.0 + HITBOX) {
+            if pts.windows(2).any(|w| seg_dist(p, w[0], w[1]) < 2.0 + hitbox()) {
                 return Some(Blow::Bolt);
             }
         }
         let twin = x
             .twin
             .as_ref()
-            .is_some_and(|t| t.t > 1.0 && t.pos.distance(p) < 6.0 + HITBOX);
+            .is_some_and(|t| t.t > 1.0 && t.pos.distance(p) < 6.0 + hitbox());
         twin.then_some(Blow::Crash)
     }
 

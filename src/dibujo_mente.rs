@@ -75,7 +75,7 @@ impl Game {
         if always {
             if let Some(q) = m.foresee(HORIZON) {
                 let k = 0.25 + 0.12 * (t * 7.0).sin();
-                atlas.draw(PLAYER_ID, q, self.heading(), Color::new(1.0, 0.25, 0.45, k));
+                atlas.draw(self.run.form.hull(), q, self.heading(), Color::new(1.0, 0.25, 0.45, k));
                 if q.distance(self.player) > 14.0 {
                     dashed(self.player, q, 3.0, t * 30.0, alpha(pal(26), 0.35));
                 }
@@ -85,7 +85,7 @@ impl Game {
             let k = (r.t / HORIZON).clamp(0.0, 1.0);
             let blink = (r.t * 14.0).fract() < 0.6;
             atlas.draw(
-                PLAYER_ID,
+                self.run.form.hull(),
                 r.pos,
                 self.heading(),
                 Color::new(1.0, 0.2, 0.35, 0.3 + 0.45 * k),
@@ -146,37 +146,52 @@ impl Game {
         }
     }
 
+    /// Dónde va lo que está diciendo el Corazón, y en qué renglones.
+    pub fn voice_box(&self, txt: &Txt, lx: f32) -> Option<(Rect, Vec<String>)> {
+        // en medio de un reto entre dos se calla
+        let v = self.run.mind.voice.as_ref().filter(|_| !self.duo_busy())?;
+        let vw = self.screen.x;
+        // entre dos, el panel del otro ocupa la derecha
+        // y si vuelas otra nave, su placa ocupa la izquierda
+        let side = if self.duo_on() { 90.0 + self.inset() } else { 17.0 };
+        let left = match self.form_plate_w(txt) {
+            w if w > 0.0 && !self.centered() => side.max(lx + w + 6.0),
+            _ => side,
+        };
+        // centrado si cabe a gusto; si no (iPad), en el hueco que queda a la derecha
+        let right = if vw - 2.0 * left < 210.0 { side } else { left };
+        // mide lo que medirá el texto completo: no salta mientras se escribe
+        let all = wrap(txt, &v.text, (vw - 26.0 - left - right).min(400.0));
+        let w = all.iter().map(|l| txt.width(l, 8)).fold(0.0, f32::max) + 26.0;
+        let h = all.len() as f32 * 10.0 + 6.0;
+        // en los viajes y en los escenarios redondos no tapa el centro
+        let y = if self.nest.zoom.is_some() {
+            12.0
+        } else if self.centered() {
+            22.0
+        } else {
+            50.0
+        };
+        let x = ((vw + left - right - w) * 0.5).round();
+        Some((Rect::new(x, y, w.round(), h), all))
+    }
+
     /// La voz del Corazón y cuánto te lee. Se dibuja en la capa de interfaz.
     pub fn draw_voice(&self, txt: &Txt, mats: &Mats, lx: f32) {
-        let (vw, vh) = (self.screen.x, self.screen.y);
+        let vh = self.screen.y;
         let m = &self.run.mind;
         let text = |s: &str, x: f32, y: f32, c: Color| {
             gl_use_material(&mats.text_ui);
             txt.draw(s, x, y, 8, c);
             gl_use_material(&mats.ui);
         };
-        // en medio de un reto entre dos, el Corazón se calla
-        if let Some(v) = m.voice.as_ref().filter(|_| !self.duo_busy()) {
+        if let (Some(v), Some((r, all))) = (&m.voice, self.voice_box(txt, lx)) {
             let shown = tr(&v.text).chars().count().min((v.t * 36.0) as usize);
             let a = ((v.life - v.t) / 0.4).clamp(0.0, 1.0);
-            // el recuadro mide lo que medirá el texto completo: no salta mientras se escribe
-            // entre dos, el panel del otro ocupa la derecha
-            let side = if self.duo_on() { 90.0 + self.inset() } else { 17.0 };
-            let all = wrap(txt, &v.text, (vw - 26.0 - 2.0 * side).min(400.0));
-            let w = all.iter().map(|l| txt.width(l, 8)).fold(0.0, f32::max) + 26.0;
-            let h = all.len() as f32 * 10.0 + 6.0;
-            // en los viajes y en los escenarios redondos no tapa el centro
-            let up = if self.nest.zoom.is_some() {
-                12.0
-            } else if self.centered() {
-                22.0
-            } else {
-                50.0
-            };
-            let (x, y) = (((vw - w) * 0.5).round(), up);
-            draw_rectangle(x, y, w.round(), h, Color::new(0.10, 0.01, 0.06, 0.82 * a));
-            draw_rectangle(x, y, w.round(), 1.0, alpha(pal(26), a));
-            draw_rectangle(x, y + h - 1.0, w.round(), 1.0, alpha(pal(26), a));
+            let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+            draw_rectangle(x, y, w, h, Color::new(0.10, 0.01, 0.06, 0.82 * a));
+            draw_rectangle(x, y, w, 1.0, alpha(pal(26), a));
+            draw_rectangle(x, y + h - 1.0, w, 1.0, alpha(pal(26), a));
             let beat = 1.0 + self.heart * 0.0;
             draw_icon(
                 &iconos::HEART,

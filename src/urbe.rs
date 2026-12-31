@@ -562,7 +562,13 @@ impl Game {
         }
         let b = self.bounds;
         let p = b * vec2(0.60, 0.5) + vec2(0.0, 2.0);
-        atlas.draw_big(PLAYER_ID, p, age * 0.9, 4.0, Color::new(0.45, 0.95, 1.0, 0.85));
+        atlas.draw_big(
+            self.run.form.hull(),
+            p,
+            age * 0.9,
+            4.0,
+            Color::new(0.45, 0.95, 1.0, 0.85),
+        );
     }
 
     /// Lo que dice el cartel.

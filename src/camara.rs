@@ -213,6 +213,7 @@ impl Game {
         self.rift.rescale(k);
         self.land.rescale(k);
         self.fenix.rescale(k);
+        self.flota.rescale(k);
         if let Some(p) = &mut self.power {
             p.rescale(k);
         }

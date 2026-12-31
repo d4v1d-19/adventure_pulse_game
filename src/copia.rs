@@ -9,6 +9,7 @@ use crate::definitivas::{draw_vines, grow_vine, Ult, Vine};
 use crate::dibujo::{dashed, disc, line, ring};
 use crate::dragon::Dragon;
 use crate::flaqueza::Blow;
+use crate::flota::{paint_ship, Form, FORMS};
 use crate::gfx::*;
 use crate::hidra::Pack;
 use crate::jefes::ShotKind;
@@ -21,6 +22,7 @@ use macroquad::rand::gen_range;
 use std::f32::consts::{PI, TAU};
 
 struct Ghost {
+    form: Form,
     pos: Vec2,
     slot: Vec2,
     fire: f32,
@@ -144,6 +146,12 @@ impl Game {
                     .into_iter()
                     .enumerate()
                     .map(|(i, (x, y))| Ghost {
+                        // cuatro de las que no traes tú
+                        form: FORMS
+                            .into_iter()
+                            .filter(|f| *f != self.run.form && *f != Form::Own)
+                            .nth(i)
+                            .unwrap_or(Form::Own),
                         pos: at,
                         slot: vec2(x, y),
                         fire: 1.1 + 0.34 * i as f32,
@@ -467,14 +475,12 @@ impl Game {
             }
             Data::Army(v) => {
                 for (i, x) in v.iter().enumerate() {
-                    let g = 1.7;
-                    let half = (vec2(30.0, 13.0) * g).ceil();
-                    let mut q = Pose::new(half * 2.0, half, time + i as f32);
-                    q.p[0] = vec4(if side > 0.0 { PI } else { 0.0 }, g, 1.0, 0.0);
-                    q.p[1] = vec4(0.0, 0.0, 0.5, 0.0);
+                    let g = 1.7 * x.form.size();
                     let fade = (1.0 - ease(0.1, 0.7, c.t)).max(1.0 - ease(0.0, 0.5, left));
-                    q.p[2] = vec4(0.4 + 0.6 * (1.0 - x.fire).clamp(0.0, 1.0), fade, 2.0, 1.0);
-                    big.draw(&big.ship, x.pos, &q);
+                    let state = vec4(0.4 + 0.6 * (1.0 - x.fire).clamp(0.0, 1.0), fade, 2.0, 1.0);
+                    let ang = if side > 0.0 { PI } else { 0.0 };
+                    let look = vec4(0.0, 0.0, 0.5, 0.0);
+                    paint_ship(big, x.form, x.pos, ang, g, 0.0, look, state, time + i as f32);
                 }
             }
             Data::Plain if c.ult == Ult::Glare => {

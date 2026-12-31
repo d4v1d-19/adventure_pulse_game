@@ -13,6 +13,7 @@
 use crate::armas::{Tool, TOOLS};
 use crate::criaturas::Pose;
 use crate::dibujo::{dashed, disc, line, ring};
+use crate::eclipse::{too_much, Dark};
 use crate::expediente::{Page, ALL_PAGES};
 use crate::flaqueza::Blow;
 use crate::gfx::*;
@@ -36,6 +37,8 @@ pub enum Step {
     Wake,
     /// Enseña lo que sabe.
     File,
+    /// Decide si te deja la nave que le sacaste.
+    Judge,
     Guard,
     Open,
     Memory,
@@ -84,7 +87,7 @@ impl Ripple {
     pub fn hits(&self, p: Vec2) -> bool {
         let d = p - self.c;
         let off = (d.to_angle() - self.gap + PI).rem_euclid(TAU) - PI;
-        (d.length() - self.r).abs() < 5.0 + HITBOX && off.abs() > self.half
+        (d.length() - self.r).abs() < 5.0 + hitbox() && off.abs() > self.half
     }
 
     pub fn draw(&self, b: Vec2, t: f32, mats: &Mats) {
@@ -167,7 +170,10 @@ pub struct Corazon {
     pub file: Vec<(&'static str, String)>,
     pub mirror: Option<Mirror>,
     pub rev: Option<Box<Reverso>>,
-    pub words: Vec<(f32, &'static str)>,
+    pub words: Vec<(f32, String)>,
+    /// A dónde vuelve después de decidir, y si ya decidió antes de empezar.
+    after: (Step, f32, f32),
+    judged: bool,
 }
 
 fn ease(a: f32, b: f32, x: f32) -> f32 {
@@ -234,6 +240,8 @@ impl Corazon {
             mirror: None,
             rev: None,
             words: Vec::new(),
+            after: (Step::Guard, 0.0, 0.0),
+            judged: false,
         }
     }
 
@@ -268,7 +276,9 @@ impl Corazon {
 
     pub fn debug_end(&mut self) {
         match self.step {
-            Step::Wake | Step::File | Step::Still | Step::Mirror | Step::Hush | Step::Memory => self.st += 20.0,
+            Step::Wake | Step::File | Step::Still | Step::Mirror | Step::Hush | Step::Memory | Step::Judge => {
+                self.st += 20.0
+            }
             Step::Open => self.hp = 0.0,
             Step::Duel => {
                 if let Some(r) = &mut self.rev {
@@ -313,7 +323,10 @@ impl Corazon {
 
     /// Escena tranquila: sin marcador y sin disparos.
     pub fn hush(&self) -> bool {
-        matches!(self.step, Step::Wake | Step::File | Step::Hush | Step::Gone)
+        matches!(
+            self.step,
+            Step::Wake | Step::File | Step::Judge | Step::Hush | Step::Gone
+        )
     }
 
     /// Mientras despierta: qué tan negro está todo, cuánta luz hay detrás de él y cuánto le falta
@@ -341,11 +354,30 @@ impl Corazon {
     fn center(&self, b: Vec2) -> Vec2 {
         let sway = vec2((self.t * 0.6).sin() * 0.006, (self.t * 0.8).cos() * 0.012);
         let near = self.at + vec2(0.075 * self.far, -0.03 * self.far);
-        (near.lerp(vec2(0.55, 0.54), self.vast) + sway * (1.0 - self.dead)) * b
+        // cuando decide algo se hace a un lado: enfrente quedas tú
+        let over = if self.step == Step::Judge {
+            vec2(0.685, 0.53)
+        } else {
+            vec2(0.55, 0.54)
+        };
+        (near.lerp(over, self.vast) + sway * (1.0 - self.dead)) * b
     }
 
     pub fn eye(&self, b: Vec2) -> Vec2 {
         self.center(b) + vec2(-0.12, 0.02) * self.radius(b)
+    }
+
+    /// En el juicio: ¿la sentencia es que te la quita? Y cuánto dura todo.
+    fn takes_it(&self) -> bool {
+        self.words.len() == 3
+    }
+
+    fn trial_len(&self) -> f32 {
+        if self.takes_it() {
+            TORN + 2.1
+        } else {
+            5.4
+        }
     }
 
     /// Mientras le quede cuerpo, su núcleo no se puede tocar.
@@ -409,11 +441,11 @@ impl Corazon {
         if self.ripples.iter().any(|r| r.hits(p)) {
             return Some(Blow::Fire);
         }
-        if self.cells.iter().any(|c| !c.blue && c.pos.distance(p) < 5.0 + HITBOX) {
+        if self.cells.iter().any(|c| !c.blue && c.pos.distance(p) < 5.0 + hitbox()) {
             return Some(Blow::Swarm);
         }
         match self.step {
-            Step::Open if self.center(b).distance(p) < self.radius(b) * 0.78 + HITBOX => Some(Blow::Crash),
+            Step::Open if self.center(b).distance(p) < self.radius(b) * 0.78 + hitbox() => Some(Blow::Crash),
             Step::Duel => self.rev.as_ref().and_then(|r| r.touch(p)),
             _ => None,
         }
@@ -678,6 +710,28 @@ impl Game {
             1 => v.push(("TE VI CAER", "UNA VEZ, EN OTRA REALIDAD".into())),
             n => v.push(("TE VI CAER", format!("{n} VECES, EN OTRA REALIDAD"))),
         }
+        if r.swaps > 0 {
+            let n = r.flown.count_ones().max(2) - 1;
+            v.push((
+                "TUS NAVES",
+                if n == 1 {
+                    "TRAJISTE UNA DE OTRA REALIDAD".into()
+                } else {
+                    format!("TRAJISTE {n} DE OTRAS REALIDADES")
+                },
+            ));
+        }
+        if r.dark != Dark::Falling {
+            let n = r.abuse.round() as u32;
+            v.push((
+                "PODER CÓSMICO",
+                match n {
+                    0 => "NO LO USASTE".into(),
+                    1 => "UN SEGUNDO".into(),
+                    _ => format!("{n} SEGUNDOS"),
+                },
+            ));
+        }
         if r.mind.fooled > 0 {
             v.push(("ME ENGAÑASTE", format!("{} VECES", r.mind.fooled)));
         }
@@ -746,6 +800,14 @@ impl Game {
             self.start_last(h);
         }
         let b = self.bounds;
+        if matches!(h.step, Step::Guard | Step::Open | Step::Duel)
+            && self.run.dark == Dark::Yours
+            && too_much(self.run.abuse)
+            && self.alive
+        {
+            // se te fue la mano aquí mismo, en su cara
+            self.start_trial(h);
+        }
         // si nadie te toca, él también se apura
         let dt = if matches!(h.step, Step::Open | Step::Duel) {
             dt * (1.0 + 0.24 * self.run.swagger())
@@ -776,9 +838,14 @@ impl Game {
                 if h.st > 0.9 + ROW * h.file.len() as f32 + 1.9 {
                     h.dead = 0.0;
                     h.go(Step::Guard);
-                    self.raise_guard(eye);
+                    if self.on_trial() {
+                        self.start_trial(h);
+                    } else {
+                        self.raise_guard(eye);
+                    }
                 }
             }
+            Step::Judge => self.heart_judges(h, dt),
             Step::Guard => self.heart_guard(h, dt),
             Step::Open => self.heart_open(h, dt),
             Step::Memory => self.heart_memory(h, dt),
@@ -841,6 +908,202 @@ impl Game {
         h.ripples.retain(|r| r.r < span);
         self.move_cells(h, dt);
         self.move_spears(h, dt);
+    }
+
+    // ───────────────────────── decide ─────────────────────────
+
+    /// ¿Hay algo que decidir? Si le sacaste la nave; y si ya te la dejó una vez, solo si volviste a
+    /// abrir su agujero.
+    fn on_trial(&self) -> bool {
+        self.run.dark == Dark::Yours && self.alive && (self.run.spared == 0 || self.run.abuse >= 1.0)
+    }
+
+    fn start_trial(&mut self, h: &mut Corazon) {
+        let n = self.run.abuse.round() as u32;
+        let guilty = too_much(self.run.abuse);
+        let again = h.judged;
+        h.judged = true;
+        h.after = (h.step, h.st, h.vast);
+        h.words = if guilty {
+            vec![
+                (
+                    0.6,
+                    if again {
+                        "TE LO ADVERTÍ.".into()
+                    } else {
+                        "FUE SUFICIENTE.".into()
+                    },
+                ),
+                (2.0, "VEREMOS SI ERES TAN BUENO...".into()),
+                // aquí se la arranca
+                (BLOW, "SIN PODERES CÓSMICOS.".into()),
+            ]
+        } else {
+            vec![
+                (
+                    0.7,
+                    match n {
+                        0 => "NUNCA USASTE SU PODER.".to_string(),
+                        1 => "UN SEGUNDO DE PODER CÓSMICO.".to_string(),
+                        _ => format!("{n} SEGUNDOS DE PODER CÓSMICO."),
+                    },
+                ),
+                (
+                    3.2,
+                    if self.run.spared == 0 {
+                        "SUPISTE PARAR. QUÉDATELA."
+                    } else {
+                        "SIGUES SABIENDO PARAR."
+                    }
+                    .into(),
+                ),
+            ]
+        };
+        self.run.spared += !guilty as u32;
+        h.go(Step::Judge);
+        self.banners.clear();
+        self.run.mind.voice = None;
+        self.note(&format!("juicio: {n} s, culpable={guilty}"));
+    }
+
+    /// Todo se detiene, el ojo se te pone enfrente y decide.
+    fn heart_judges(&mut self, h: &mut Corazon, dt: f32) {
+        let b = self.bounds;
+        let st = h.st;
+        let mark = |s: f32| st >= s && st - dt < s;
+        let guilty = h.takes_it();
+        let end = h.trial_len();
+        self.held = self.held.max(0.12);
+        self.invuln = self.invuln.max(0.5);
+        self.ebullets.clear();
+        self.beams.clear();
+        self.strikes.clear();
+        self.run.mind.reads.clear();
+        for f in self.foes.iter_mut() {
+            f.fire = f.fire.max(0.8);
+            f.ship.vel = Vec2::ZERO;
+        }
+        if mark(0.05) {
+            self.snd(Sfx::Beat);
+            self.snd(Sfx::Boom2);
+            self.push_wave(h.eye(b), 2.2, 420.0);
+        }
+        // se acerca hasta llenarlo todo, y al final se va a su lugar
+        let k = ease(0.0, 0.9, st) * (1.0 - ease(end - 0.8, end, st));
+        // te sostiene enfrente de él, para verte bien
+        let spot = vec2(0.165, 0.53) * b;
+        self.player += (spot - self.player) * (1.0 - (-3.4 * dt).exp()) * k;
+        self.flota.big = k;
+        h.vast = h.after.2 + (1.0 - h.after.2) * k;
+        h.open += (0.95 - h.open) * (1.0 - (-5.0 * dt).exp());
+        h.dead = 0.35 * k;
+        h.rage += (guilty as u8 as f32 - h.rage) * (1.0 - (-3.0 * dt).exp());
+        let eye = h.eye(b);
+        if !guilty {
+            if mark(3.2) {
+                self.snd(Sfx::Star);
+                self.ring_fx(self.player, 110.0, 0.7, Ramp::Gold);
+                self.parts.burst(self.player, Ramp::Gold, 40, 140.0, 0.8);
+            }
+        } else {
+            if mark(BLOW) {
+                self.snd(Sfx::Boom3);
+                self.shake = self.shake.max(16.0);
+                self.flash = self.flash.max(0.45);
+                self.push_wave(eye, 4.6, 460.0);
+                self.fx.slam();
+            }
+            if mark(BLOW + 0.4) {
+                self.snd(Sfx::Collapse);
+            }
+            if st > BLOW + 0.4 && st < TORN {
+                // le arranca lo oscuro a tu nave, y se lo traga
+                let u = ease(BLOW + 0.4, TORN - 0.1, st);
+                self.flota.torn = Some(u);
+                self.shake = self.shake.max(3.0 + 5.0 * u);
+                self.fx.glitch = self.fx.glitch.max(0.4);
+                let p = self.player;
+                let from = [Some(p), self.flota.pit.as_ref().map(|k| k.pos)];
+                for q in from.into_iter().flatten() {
+                    for _ in 0..4 {
+                        let q = q + rand_dir() * gen_range(0.0, 11.0);
+                        let v = (eye - q) * gen_range(1.1, 1.9);
+                        let ramp = [Ramp::Fire, Ramp::Magenta, Ramp::Red][gen_range(0, 3)];
+                        self.parts
+                            .spark(q, v, 0.62, 0.0, ramp, 1 + (gen_range(0, 4) == 0) as u8, true);
+                    }
+                }
+                // su agujero negro vuelve a su pupila
+                if let Some(k) = &mut self.flota.pit {
+                    k.pos = k.pos.lerp(eye, 1.0 - (-(1.0 + 7.0 * u) * dt).exp());
+                    if k.pos.distance(eye) < 16.0 || u > 0.92 {
+                        self.flota.pit = None;
+                        self.snd(Sfx::Dive);
+                        self.push_wave(eye, 3.0, 380.0);
+                    }
+                }
+            }
+            if mark(TORN) {
+                self.strip_powers();
+                if let Some(r) = h.rev.as_mut().filter(|_| self.mate_soul().is_none()) {
+                    r.steal();
+                }
+            }
+        }
+        if st > end {
+            let (step, at, vast) = h.after;
+            h.go(step);
+            h.st = at;
+            h.vast = vast;
+            h.dead = 0.0;
+            h.words.clear();
+            self.flota.big = 0.0;
+            self.invuln = self.invuln.max(2.5);
+            if step == Step::Guard && at <= 0.0 {
+                self.raise_guard(h.eye(b));
+            }
+        }
+    }
+
+    /// La mirada que te sostiene mientras decide.
+    fn draw_trial(&self, h: &Corazon) {
+        let b = self.bounds;
+        let t = self.time;
+        let (eye, p) = (h.eye(b), self.player);
+        let guilty = h.takes_it();
+        let end = h.trial_len();
+        let k = ease(0.8, 1.5, h.st) * (1.0 - ease(end - 0.9, end - 0.2, h.st));
+        if k <= 0.0 {
+            return;
+        }
+        let d = dir_or(p - eye, Vec2::NEG_X);
+        let n = vec2(-d.y, d.x);
+        let hold = if guilty {
+            ease(BLOW, BLOW + 0.4, h.st) * (1.0 - ease(TORN, TORN + 0.4, h.st))
+        } else {
+            0.0
+        };
+        let c = if guilty { pal(26) } else { pal(10) };
+        for i in 0..3 {
+            let w = (26.0 - 8.0 * i as f32) * (0.7 + 0.3 * hold) + 1.5 * (t * 17.0 + i as f32).sin();
+            draw_triangle(eye, p + n * w, p - n * w, alpha(c, (0.07 + 0.07 * hold) * k));
+        }
+        ring(p, 31.0 + 1.5 * (t * 7.0).sin(), alpha(c, 0.8 * k));
+        for i in 0..4 {
+            let a = t * 0.9 + i as f32 * PI * 0.5;
+            let q = p + Vec2::from_angle(a) * 36.0;
+            line(q, q + Vec2::from_angle(a) * 6.0, 1.0, alpha(c, k));
+        }
+        if hold > 0.0 {
+            // hilos de luz que se lleva
+            for i in 0..7 {
+                let s = (i as f32 - 3.0) * 4.0;
+                let wob = 5.0 * (t * 23.0 + i as f32 * 1.7).sin();
+                let m = p.lerp(eye, 0.5) + n * (s * 1.6 + wob);
+                line(p + n * s, m, 1.0, alpha(pal(29), 0.8 * hold));
+                line(m, eye + n * s * 0.4, 1.0, alpha(pal(29), 0.8 * hold));
+            }
+        }
     }
 
     /// Late tres veces en lo oscuro, cada vez más cerca. A la tercera te tiene enfrente; luego se va
@@ -929,6 +1192,7 @@ impl Game {
         h.beat *= (-5.5 * dt).exp();
         let every = match h.step {
             Step::File => 1.5 - 0.10 * h.st.min(8.0),
+            Step::Judge => 1.25,
             Step::Guard => 1.0,
             Step::Open if h.stun > 0.0 => 0.36,
             Step::Open => 0.92 - 0.15 * h.room as f32,
@@ -1706,7 +1970,7 @@ impl Game {
         } else {
             "POR PRIMERA VEZ, NADIE TE ESTÁ MIRANDO."
         };
-        h.words = vec![(1.3, "SILENCIO."), (3.6, last)];
+        h.words = vec![(1.3, "SILENCIO.".into()), (3.6, last.into())];
         self.banners.clear();
         self.run.mind.voice = None;
         self.fx.slam();
@@ -1882,7 +2146,7 @@ impl Game {
                 h.against.map_or(0.0, shell_hue),
                 if h.step == Step::Hush {
                     -((h.st - ASH) / 1.8).clamp(0.0, 1.0)
-                } else if h.step == Step::Wake {
+                } else if matches!(h.step, Step::Wake | Step::Judge) {
                     // aquí no es el fondo: es lo que tienes enfrente
                     0.0
                 } else {
@@ -1930,6 +2194,9 @@ impl Game {
         }
         if let Some(r) = &h.rev {
             self.draw_reverso(r, mats);
+        }
+        if h.step == Step::Judge {
+            self.draw_trial(h);
         }
     }
 
@@ -2068,20 +2335,46 @@ impl Game {
                 put(&s, x, y0 + rh * h.file.len() as f32 + 16.0, 16, pal(8));
             }
         } else {
-            let bar = (vh * 0.075 * ease(0.2, 1.2, h.st)).round();
+            let away = match h.step {
+                Step::Judge => ease(h.trial_len() - 0.8, h.trial_len(), h.st),
+                _ => 0.0,
+            };
+            let bar = (vh * 0.075 * ease(0.2, 1.2, h.st) * (1.0 - away)).round();
             gl_use_material(&mats.ui);
             draw_rectangle(0.0, 0.0, vw, bar, pal(25));
             draw_rectangle(0.0, vh - bar, vw, bar, pal(25));
             gl_use_material(&mats.text_ui);
-            if let Some((at, s)) = h.words.iter().rev().find(|w| h.st > w.0) {
-                let size = if txt.width(s, 16) > vw - 24.0 { 8 } else { 16 };
+            if let Some((i, (at, s))) = h.words.iter().enumerate().rev().find(|(_, w)| h.st > w.0) {
+                let trial = h.step == Step::Judge;
+                let verdict = trial && h.takes_it() && i == 2;
+                // tan grande como quepa
+                let sizes: &[u16] = if verdict { &[32, 24, 16] } else { &[16] };
+                let fits = |n: &&u16| txt.width(s, **n) <= vw - 24.0;
+                let size = *sizes.iter().find(fits).unwrap_or(&8);
                 let x = ((vw - txt.width(s, size)) * 0.5).round();
                 let y = (vh * 0.80).round();
-                let part = typed(s, ((h.st - at) * 20.0) as usize);
-                for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                    txt.draw(&part, x + dx, y + dy, size, pal(25));
+                if trial {
+                    // detrás está él, enorme: las letras necesitan su propio fondo
+                    let rise = size as f32 * 0.98 + 4.0;
+                    let top = y - rise;
+                    let k = 1.0 - away;
+                    gl_use_material(&mats.ui);
+                    draw_rectangle(0.0, top, vw, rise + 7.0, Color::new(0.04, 0.0, 0.03, 0.72 * k));
+                    draw_rectangle(0.0, top, vw, 1.0, alpha(pal(26), 0.8 * k));
+                    gl_use_material(&mats.text_ui);
                 }
-                txt.draw(&part, x, y, size, pal(20));
+                let fast = if trial { 30.0 } else { 20.0 };
+                let part = if verdict {
+                    s.clone()
+                } else {
+                    typed(s, ((h.st - at) * fast) as usize)
+                };
+                let see = 1.0 - away;
+                let ink = alpha(if verdict { pal(29) } else { pal(20) }, see);
+                for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    txt.draw(&part, x + dx, y + dy, size, alpha(pal(25), see));
+                }
+                txt.draw(&part, x, y, size, ink);
             }
         }
         gl_use_material(&mats.ui);
@@ -2097,6 +2390,9 @@ const WOKE: f32 = 4.7;
 /// Segundos entre renglón y renglón del expediente, y lo que avisa la mirada antes de quemar.
 const ROW: f32 = 0.52;
 const GAZE: f32 = 1.15;
+/// En el juicio: cuándo da el golpe y cuándo te la termina de arrancar.
+const BLOW: f32 = 3.7;
+const TORN: f32 = 6.1;
 
 /// Qué tan clavada está una arteria (0..1).
 fn spear_out(t: f32) -> f32 {

@@ -13,9 +13,11 @@ use crate::corazon::{Corazon, Ripple, Step};
 use crate::criaturas::Pose;
 use crate::definitivas::Ult;
 use crate::dibujo::{dashed, disc, line, ring};
+use crate::eclipse::{Dark, Pit};
 use crate::flaqueza::Blow;
+use crate::flota::{paint_ship, Form, FORMS};
 use crate::gfx::*;
-use crate::jefes::ShotKind;
+use crate::jefes::{Beam, ShotKind};
 use crate::juego::*;
 use crate::mejoras::*;
 use crate::sonido::Sfx;
@@ -66,6 +68,28 @@ impl Mirror {
 const RAMS: [f32; 3] = [7.0, 7.9, 8.8];
 
 impl Game {
+    /// ¿El Corazón te quitó la oscura? Entonces tu reverso sale en ella.
+    fn dark_stolen(&self) -> bool {
+        self.run.dark == Dark::Taken && self.mate_soul().is_none()
+    }
+
+    /// La nave que trae tu reverso.
+    pub fn foe_form(&self) -> Form {
+        self.heart()
+            .and_then(|h| h.rev.as_ref())
+            .map_or(self.run.form, |r| r.form)
+    }
+
+    /// Cambiaste de nave en plena pelea: tu reverso hace lo mismo, un momento después.
+    pub fn swap_heard(&mut self, f: Form) {
+        let Some(crate::titanes::Titan::Heart(h)) = self.titan.as_deref_mut() else {
+            return;
+        };
+        if let Some(r) = h.rev.as_mut().filter(|r| r.form != f && !r.stolen) {
+            r.turn = Some((f, 1.5, true));
+        }
+    }
+
     pub fn start_mirror(&mut self, h: &mut Corazon) {
         let b = self.bounds;
         self.ebullets.clear();
@@ -220,7 +244,15 @@ impl Game {
                 m.phoenix
             });
         h.go(Step::Duel);
+        let stolen = self.dark_stolen();
         h.rev = Some(Box::new(Reverso {
+            form: match &mate {
+                Some(m) => m.form,
+                None if stolen => Form::Eclipse,
+                None => self.run.form,
+            },
+            turn: None,
+            since: 9.0,
             pos: m.pos,
             vel: Vec2::ZERO,
             side: 1.0,
@@ -263,8 +295,12 @@ impl Game {
             deck,
             played: 0,
             told: Vec::new(),
+            stolen,
+            pit: None,
         }));
-        if mate.is_some() {
+        if stolen {
+            self.banner("TU REVERSO", "ME QUEDÉ CON TU NAVE. MÍRALA BIEN.", Ramp::Red);
+        } else if mate.is_some() {
             self.banner(
                 format!("EL REVERSO DE {who}"),
                 "SUS TARJETAS. SU VUELO. SU DEFINITIVA.",
@@ -323,18 +359,21 @@ impl Game {
         }
         // el reflejo: primero eres tú; luego se deshace y se vuelve a armar al revés
         let g = m.size;
-        let half = vec2(26.0, 13.0) * g + 6.0;
-        let half = half.ceil();
         let bank = (m.vel.y * 0.004).clamp(-0.4, 0.4);
-        for (form, paint, fade) in [(0.0, 0.0, m.turn * 1.9), (1.0, 2.0, 1.9 - m.turn * 1.9)] {
+        // (si te quitó la oscura, lo que sale del vidrio es ella)
+        let mine = self.run.form;
+        let his = if self.dark_stolen() {
+            (Form::Eclipse, 0.0)
+        } else {
+            (mine, 2.0)
+        };
+        for (f, paint, fade) in [(mine, 0.0, m.turn * 1.9), (his.0, his.1, 1.9 - m.turn * 1.9)] {
             if fade >= 1.05 {
                 continue;
             }
-            let mut q = Pose::new(half * 2.0, half, t);
-            q.p[0] = vec4(PI - bank, g, form, bank);
-            q.p[1] = vec4(0.0, 0.0, 0.3 + 0.7 * m.turn, m.turn);
-            q.p[2] = vec4(m.turn, fade.max(0.0), paint, 1.0);
-            mats.beasts.draw(&mats.beasts.ship, m.pos, &q);
+            let look = vec4(0.0, 0.0, 0.3 + 0.7 * m.turn, m.turn);
+            let state = vec4(m.turn, fade.max(0.0), paint, 1.0);
+            paint_ship(&mats.beasts, f, m.pos, PI - bank, g * f.size(), bank, look, state, t);
         }
         // el canto del vidrio
         draw_rectangle(x - 2.0, 0.0, 5.0, h, pal(25));
@@ -398,6 +437,8 @@ enum Do {
     Reads,
     /// Tu definitiva.
     Power,
+    /// El agujero negro de la oscura.
+    Maw,
     Stun,
     /// Perdió una vida: se deshace y se vuelve a armar.
     Fall,
@@ -413,6 +454,10 @@ struct Seeker {
 }
 
 pub struct Reverso {
+    /// En qué nave viene, a cuál va a cambiar (cuándo, y si es por copiarte) y cuánto hace que cambió.
+    form: Form,
+    turn: Option<(Form, f32, bool)>,
+    since: f32,
     pub pos: Vec2,
     vel: Vec2,
     /// De qué lado está: 1 a la derecha, -1 detrás de ti.
@@ -459,6 +504,9 @@ pub struct Reverso {
     deck: Vec<Upgrade>,
     played: usize,
     told: Vec<Do>,
+    /// La oscura que el Corazón te quitó: ahora la vuela él. Y su agujero negro.
+    stolen: bool,
+    pit: Option<Pit>,
 }
 
 impl Reverso {
@@ -478,6 +526,15 @@ impl Reverso {
         if let Some(c) = &mut self.copy {
             c.rescale(k);
         }
+        if let Some(c) = &mut self.pit {
+            c.pos *= k;
+        }
+    }
+
+    /// El Corazón acaba de quitarte la oscura en plena pelea: se la pasa a él.
+    pub fn steal(&mut self) {
+        self.stolen = true;
+        self.turn = Some((Form::Eclipse, 1.0, false));
     }
 
     pub fn debug_end(&mut self) {
@@ -527,6 +584,8 @@ impl Reverso {
     pub fn bar(&self) -> (&'static str, Option<f32>, String) {
         let sub = if self.act == Do::Pulse {
             "¡SUELTA TU PULSO CONTRA EL SUYO!".to_string()
+        } else if self.pit.as_ref().is_some_and(|k| k.open()) {
+            "SE TRAGA TUS BALAS: CIÉRRALO CON TU PULSO".to_string()
         } else if self.stun > 0.0 {
             "ATURDIDO: ¡DALE!".to_string()
         } else if let Some(t) = self.resist {
@@ -552,7 +611,7 @@ impl Reverso {
     }
 
     pub fn touch(&self, p: Vec2) -> Option<Blow> {
-        if self.seekers.iter().any(|s| s.pos.distance(p) < 3.0 + HITBOX) {
+        if self.seekers.iter().any(|s| s.pos.distance(p) < 3.0 + hitbox()) {
             return Some(Blow::Shot);
         }
         if !self.solid() {
@@ -560,13 +619,19 @@ impl Reverso {
         }
         let d = Vec2::from_angle(self.face);
         let g = self.scale();
-        let body = seg_dist(p, self.pos - d * 5.0 * g, self.pos + d * 8.0 * g) < 2.6 * g + HITBOX;
-        let orb = self.stun <= 0.0 && (0..self.orbs).any(|i| self.orb(i).distance(p) < 4.0 + HITBOX);
+        let wide = 2.6 * self.bulk() * g;
+        let body = seg_dist(p, self.pos - d * 5.0 * g, self.pos + d * 8.0 * g) < wide + hitbox();
+        let orb = self.stun <= 0.0 && (0..self.orbs).any(|i| self.orb(i).distance(p) < 4.0 + hitbox());
         (body || orb).then_some(Blow::Crash)
     }
 
     fn scale(&self) -> f32 {
-        SIZE * self.copy.as_ref().map_or(1.0, |c| c.grow())
+        SIZE * self.form.size() * self.copy.as_ref().map_or(1.0, |c| c.grow())
+    }
+
+    /// A él también le cuesta traer una grande: es más fácil de alcanzar.
+    fn bulk(&self) -> f32 {
+        (5.0 + self.form.hit()) / 7.0
     }
 
     pub fn lights(&self, v: &mut Vec<Light>) {
@@ -607,11 +672,15 @@ impl Reverso {
         if let Some(k) = &self.copy {
             c += k.risk(p, self.pos);
         }
+        if let Some(k) = &self.pit {
+            c += near(k.pos.distance(p), k.r() + 22.0);
+        }
         c
     }
 
     pub fn wants_clash(&self, p: Vec2) -> bool {
-        self.act == Do::Pulse && self.at > 0.6 && self.pos.distance(p) < 160.0
+        let pit = self.pit.as_ref().is_some_and(|k| k.open() && k.pos.distance(p) < 150.0);
+        pit || self.act == Do::Pulse && self.at > 0.6 && self.pos.distance(p) < 160.0
     }
 
     fn go(&mut self, d: Do) {
@@ -649,6 +718,8 @@ impl Game {
         r.stun -= dt;
         r.spin += dt * (2.0 + 0.3 * r.life as f32);
         r.nerve = (r.nerve + dt * (0.24 + 0.05 * r.life as f32)).min(1.0);
+        r.since += dt;
+        self.reverso_turns(&mut r, dt);
         let at = r.at;
         let mark = |x: f32| at >= x && at - dt < x;
         let side = r.side;
@@ -868,6 +939,39 @@ impl Game {
                 top = 110.0;
                 done = at > 0.5 && r.copy.is_none();
             }
+            Do::Maw => {
+                (goal, top, grip) = self.shadow_box(&mut r, home, dt);
+                open = 0.8;
+                charge = ease(0.0, 0.7, at) * (1.0 - ease(0.8, 1.2, at));
+                if mark(0.02) {
+                    self.snd(Sfx::Charge);
+                    let line = if r.stolen {
+                        "ASÍ SE USA EL PODER CÓSMICO."
+                    } else {
+                        "YO TAMBIÉN TENGO PODERES CÓSMICOS."
+                    };
+                    self.say_first(&mut r, Do::Maw, line);
+                }
+                if mark(0.75) {
+                    let q = vec2(
+                        b.x * 0.5 + 14.0 * side,
+                        (p.y * 0.5 + b.y * 0.25).clamp(50.0, b.y - 46.0),
+                    );
+                    r.pit = Some(Pit::new(q));
+                    self.snd(Sfx::Dive);
+                    self.push_wave(q, 3.0, 300.0);
+                    self.shake = self.shake.max(8.0);
+                }
+                if at > 1.5 {
+                    self.reverso_guns(&mut r, dt, 0.55);
+                }
+                if mark(5.4) {
+                    if let Some(k) = &mut r.pit {
+                        k.shut();
+                    }
+                }
+                done = at > 6.4;
+            }
             Do::Stun => {
                 goal = vec2(home.x, r.pos.y + 10.0 * (at * 3.0).sin());
                 (top, grip) = (40.0, 2.0);
@@ -972,6 +1076,11 @@ impl Game {
             self.player.x += to;
         }
         self.reverso_extras(&mut r, dt);
+        if let Some(mut k) = r.pit.take() {
+            if !self.foe_pit(&mut k, dt) {
+                r.pit = Some(k);
+            }
+        }
         let (mut bu, mut ri) = (r.burst, r.rings);
         self.card_bursts(&mut bu, &mut ri, r.pos, h.t, dt);
         (r.burst, r.rings) = (bu, ri);
@@ -979,6 +1088,38 @@ impl Game {
             self.reverso_next(&mut r);
         }
         h.rev = Some(r);
+    }
+
+    /// Pasa a otra de tus naves: porque tú cambiaste, o porque se acuerda de una que volaste antes.
+    fn reverso_turns(&mut self, r: &mut Reverso, dt: f32) {
+        let Some((f, left, mine)) = r.turn else { return };
+        if left > dt || !(r.solid() || r.act == Do::Fall) {
+            r.turn = Some((f, (left - dt).max(0.0), mine));
+            return;
+        }
+        r.turn = None;
+        if r.form == f {
+            return;
+        }
+        r.form = f;
+        r.since = 0.0;
+        r.volley = (0, 0.9);
+        let q = r.pos;
+        self.parts.burst(q, Ramp::Red, 70, 220.0, 0.8);
+        self.parts.burst(q, f.ramp(), 40, 180.0, 0.7);
+        for i in 0..2 {
+            self.ring_fx(q, 150.0 + 90.0 * i as f32, 0.5, Ramp::Red);
+        }
+        self.push_wave(q, 2.4, 360.0);
+        self.shake = self.shake.max(6.0);
+        self.fx.glitch = 0.7;
+        self.snd(Sfx::Fusion);
+        if mine {
+            self.run.mind.say("YO TAMBIÉN TENGO ESA.");
+        } else {
+            self.banner(f.name(), "LA VOLASTE TÚ. AHORA LA VUELA ÉL.", Ramp::Red);
+        }
+        self.note(&format!("reverso en {f:?}"));
     }
 
     /// Lo dice una sola vez por pelea.
@@ -1008,6 +1149,14 @@ impl Game {
             if r.life_t > 30.0 {
                 for i in (1..v.len()).rev() {
                     v.swap(i, gen_range(0, i + 1));
+                }
+            }
+            if r.form == Form::Eclipse {
+                // con la oscura, su truco es otro
+                for d in v.iter_mut() {
+                    if *d == Do::Rewind || (r.life == 0 && *d == Do::Tape) {
+                        *d = Do::Maw;
+                    }
                 }
             }
             r.plan = v;
@@ -1074,23 +1223,23 @@ impl Game {
                 r.volley.0 = 3;
             }
             r.volley.0 -= 1;
-            r.volley.1 = if r.volley.0 > 0 {
-                0.13
-            } else {
-                1.12 - 0.12 * r.life.min(3) as f32
+            // entre tiro y tiro, y entre ráfaga y ráfaga
+            let (quick, rest) = match r.form {
+                Form::Own => (0.13, 1.12),
+                Form::Night => (0.24, 1.30),
+                Form::War => (0.26, 1.20),
+                Form::Dino => (0.10, 1.00),
+                Form::Throne => (0.34, 1.35),
+                Form::Paper => (0.20, 1.25),
+                Form::Light => (0.30, 1.40),
+                Form::Eclipse => (0.16, 1.00),
             };
-            let to = self.run.mind.foresee(0.55).unwrap_or(self.player);
-            let d = dir_or(to - nose, d0);
-            let n = self.run.cannon.clamp(1, 5) as i32;
-            for i in 0..n {
-                let o = i as f32 - (n - 1) as f32 * 0.5;
-                self.enemy_shot(
-                    nose + rot(d, PI * 0.5) * o * 6.0,
-                    rot(d, o * 0.085) * 134.0 * bs,
-                    ShotKind::Needle,
-                );
-            }
-            self.snd(Sfx::Shoot);
+            r.volley.1 = if r.volley.0 > 0 {
+                quick
+            } else {
+                rest - 0.12 * r.life.min(3) as f32
+            };
+            self.reverso_shoots(r, nose, d0, bs);
         }
         if self.run.missiles > 0 {
             r.seek_t -= dt * k;
@@ -1120,6 +1269,110 @@ impl Game {
                         seed: gen_range(0, u32::MAX),
                     });
                 }
+            }
+        }
+    }
+
+    /// Un tiro de su ráfaga de tres, con el cañón de la nave que trae.
+    fn reverso_shoots(&mut self, r: &mut Reverso, nose: Vec2, d0: Vec2, bs: f32) {
+        let b = self.bounds;
+        let to = self.run.mind.foresee(0.55).unwrap_or(self.player);
+        let d = dir_or(to - nose, d0);
+        let side = rot(d, PI * 0.5);
+        let n = self.run.cannon.clamp(1, 5) as i32;
+        // cuál de los tres es
+        let k = 2 - r.volley.0.min(2) as i32;
+        match r.form {
+            Form::Own => {
+                for i in 0..n {
+                    let o = i as f32 - (n - 1) as f32 * 0.5;
+                    self.enemy_shot(nose + side * o * 6.0, rot(d, o * 0.085) * 134.0 * bs, ShotKind::Needle);
+                }
+                self.snd(Sfx::Shoot);
+            }
+            Form::Night => {
+                // estrellas que te buscan (se pueden romper)
+                if r.seekers.len() < 6 {
+                    let s = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    r.seekers.push(Seeker {
+                        pos: nose,
+                        vel: rot(d0, s * (0.7 + 0.25 * k as f32)) * 110.0,
+                        life: 3.6,
+                    });
+                }
+                self.enemy_shot(nose, d * 120.0 * bs, ShotKind::Needle);
+                self.snd(Sfx::Chime);
+            }
+            Form::War => {
+                let m = 1 + (n > 2) as i32;
+                for i in 0..m {
+                    let o = i as f32 - (m - 1) as f32 * 0.5;
+                    self.enemy_shot(nose + side * o * 26.0, d * 104.0 * bs, ShotKind::Shell);
+                }
+                self.snd(Sfx::Thump);
+            }
+            Form::Dino => {
+                for i in 0..5 {
+                    let a = (i as f32 - 2.0) * 0.17 + 0.07 * (k as f32 - 1.0);
+                    let v = gen_range(96.0, 150.0) * bs;
+                    self.enemy_shot(nose, rot(d, a) * v, ShotKind::Fire);
+                }
+                self.snd(Sfx::Flame);
+            }
+            Form::Throne => {
+                // un anillo que gira; el tercero trae además un tiro derecho
+                let m = 13;
+                for i in 0..m {
+                    let a = r.spin + (i as f32 + k as f32 / 3.0) / m as f32 * TAU;
+                    self.enemy_shot(nose, Vec2::from_angle(a) * 82.0 * bs, ShotKind::Orb);
+                }
+                if k == 2 {
+                    self.enemy_shot(nose, d * 150.0 * bs, ShotKind::Needle);
+                }
+                self.snd(Sfx::Bell);
+            }
+            Form::Paper => {
+                // dardos que te pasan de largo, dan la vuelta y regresan por la espalda
+                let far = (nose.distance(self.player) + 70.0).min(b.x * 0.92);
+                let v = 150.0 * bs;
+                for i in 0..3 {
+                    let a = (i as f32 - 1.0) * 0.20 + 0.10 * (k as f32 - 1.0);
+                    self.enemy_shot(nose, rot(d, a) * v, ShotKind::Needle);
+                    if let Some(e) = self.ebullets.last_mut() {
+                        e.flip = far / v;
+                        e.life = 9.0;
+                    }
+                }
+                self.snd(Sfx::Flick);
+            }
+            Form::Eclipse => {
+                // dos espirales que se cruzan
+                for i in 0..6 {
+                    let s = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let a = s * (0.10 + 0.17 * k as f32) + (i / 2) as f32 * TAU / 3.0;
+                    self.enemy_shot(nose, rot(d, a) * 128.0 * bs, ShotKind::Needle);
+                }
+                self.snd(Sfx::Zap);
+            }
+            Form::Light => {
+                // un rayo que dobla justo en tu columna
+                let x = (to.x + [0.0, 44.0, -44.0][k as usize]).clamp(12.0, b.x - 12.0);
+                let corner = vec2(x, nose.y);
+                let up = to.y < nose.y;
+                let end = vec2(x, if up { -12.0 } else { b.y + 12.0 });
+                for (a, z) in [(nose, corner), (corner, end)] {
+                    self.beams.push(Beam {
+                        a,
+                        b: z,
+                        warn: 0.80,
+                        life: 0.24,
+                        width: 3.0,
+                        ramp: Ramp::Magenta,
+                        vel: Vec2::ZERO,
+                        gene: 0,
+                    });
+                }
+                self.snd(Sfx::LanceWarn);
             }
         }
     }
@@ -1189,8 +1442,9 @@ impl Game {
         }
         let d = Vec2::from_angle(r.face);
         let g = r.scale();
-        let hull = seg_dist(p, r.pos - d * 6.0 * g, r.pos + d * 9.0 * g) < 3.2 * g + rad;
-        let wing = r.pos.distance(p) < 7.0 * g + rad;
+        let k = r.bulk();
+        let hull = seg_dist(p, r.pos - d * 6.0 * g, r.pos + d * 9.0 * g) < 3.2 * k * g + rad;
+        let wing = r.pos.distance(p) < 7.0 * k * g + rad;
         if !hull && !wing {
             return false;
         }
@@ -1226,6 +1480,29 @@ impl Game {
             let l = s.pos.distance(c);
             l < r0 || l >= r1
         });
+        if let Some(k) = r
+            .pit
+            .as_ref()
+            .filter(|k| k.open() && (r0..r1).contains(&k.pos.distance(c)))
+        {
+            // ── tu Pulso le cierra el agujero en la cara ──
+            let at = k.pos;
+            r.pit = None;
+            r.stun = 3.2;
+            r.go(Do::Stun);
+            r.nerve = 0.0;
+            r.volley = (0, 1.5);
+            // se la devuelves con sus mismas palabras
+            self.banner("SIN PODERES CÓSMICOS", "AHORA SÍ: DALE", Ramp::Cyan);
+            self.flash = self.flash.max(0.6);
+            self.shake = self.shake.max(13.0);
+            self.push_wave(at, 4.6, 460.0);
+            self.parts.burst(at, Ramp::Cyan, 80, 280.0, 0.9);
+            self.parts.burst(at, Ramp::Red, 60, 240.0, 0.8);
+            self.snd(Sfx::Collapse);
+            self.add_score(3000, at, true);
+            return;
+        }
         let l = r.pos.distance(c);
         if l < r0 || l >= r1 || !r.solid() {
             return;
@@ -1275,6 +1552,7 @@ impl Game {
         self.add_score(7000, q, true);
         self.spawn_gems(q, 18);
         r.copy = None;
+        r.pit = None;
         r.seekers.clear();
         r.back.clear();
         r.guides.clear();
@@ -1307,6 +1585,13 @@ impl Game {
             r.go(Do::Fall);
         }
         r.hp = r.max;
+        let past: Vec<Form> = FORMS
+            .into_iter()
+            .filter(|f| self.mate_soul().is_none() && self.run.flown & (1 << *f as u8) != 0 && *f != r.form)
+            .collect();
+        if !past.is_empty() && r.act == Do::Fall && !r.stolen {
+            r.turn = Some((past[gen_range(0, past.len())], 1.45, false));
+        }
         self.drop_pickup(
             q.clamp(b_in(self.bounds, 0.2), b_in(self.bounds, 0.8)),
             if self.hull <= 2 { Boost::Repair } else { Boost::random() },
@@ -1343,6 +1628,9 @@ impl Game {
         if let Some(c) = &r.copy {
             self.draw_copy(c, r.pos, r.side, mats);
         }
+        if let Some(k) = &r.pit {
+            self.paint_pit(k, mats, 1.0);
+        }
         let g = r.scale();
         let bank = (r.vel.y * 0.0035).clamp(-0.4, 0.4) * -r.side;
         if r.flame > 0.02 {
@@ -1365,10 +1653,9 @@ impl Game {
                 );
             }
         }
-        if r.fade < 1.02 {
-            let half = (vec2(27.0, 27.0) * g).ceil() + 6.0;
-            let mut q = Pose::new(half * 2.0, half, t);
-            q.p[0] = vec4(r.face + bank, g, 1.0, bank);
+        // recién cambiado, se termina de armar
+        let fade = r.fade.max(1.0 - r.since / 0.5);
+        if fade < 1.02 {
             let hurt = (1.0 - r.hp / r.max.max(0.1)).clamp(0.0, 1.0) * 0.55;
             let motor = if r.act == Do::Dash {
                 1.6
@@ -1381,10 +1668,22 @@ impl Game {
             } else {
                 0.0
             };
-            q.p[1] = vec4(flash, hurt, motor, r.charge);
-            q.p[2] = vec4(r.open, r.fade.max(0.0), 2.0, 1.0);
+            let look = vec4(flash, hurt, motor, r.charge);
+            // la que te quitó se ve tal cual era tuya
+            let paint = if r.stolen && r.form == Form::Eclipse { 0.0 } else { 2.0 };
+            let state = vec4(r.open, fade.max(0.0), paint, 1.0);
             let shake = if r.stun > 0.0 { rand_dir() * 1.2 } else { Vec2::ZERO };
-            mats.beasts.draw(&mats.beasts.ship, r.pos + shake, &q);
+            paint_ship(
+                &mats.beasts,
+                r.form,
+                r.pos + shake,
+                r.face + bank,
+                g,
+                bank,
+                look,
+                state,
+                t,
+            );
         }
         if let Some(tool) = r.resist.filter(|_| r.stun <= 0.0 && r.fade < 0.3) {
             // la marca de lo que ya no le duele

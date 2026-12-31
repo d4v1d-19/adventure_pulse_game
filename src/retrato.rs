@@ -6,6 +6,7 @@
 //! rama cuelga una copia chiquita del árbol completo hasta ese momento, con sus propias copias
 //! adentro. No hay dos iguales.
 
+use crate::flota::Form;
 use crate::gfx::*;
 use crate::juego::*;
 use crate::mejoras::*;
@@ -22,6 +23,8 @@ pub enum Mark {
     Elite,
     Boss,
     Colossus,
+    /// Seguiste en otra de tus versiones.
+    Ship(Form),
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +43,9 @@ pub struct Portrait {
     /// Hojas, flores y nudos: posición, radio, color, momento.
     pub dots: Vec<(Vec2, f32, Color, f32)>,
     pub tip: Vec2,
+    /// Las naves que dejaste, posadas donde las cambiaste, y en la que terminaste.
+    pub ships: Vec<(Vec2, f32, Form, f32)>,
+    pub form: Form,
 }
 
 struct Dice(u32);
@@ -107,6 +113,19 @@ impl Portrait {
                 let born = k * 0.85;
                 match m {
                     Mark::Zone(_) => {}
+                    Mark::Ship(f) => {
+                        // la que dejaste se queda posada en una ramita
+                        let q = p + Vec2::from_angle(out) * 0.085;
+                        t.segs.push(Seg {
+                            a: p,
+                            b: q,
+                            w: 1.0,
+                            c: pal(21),
+                            at: born,
+                        });
+                        t.ships.push((q + vec2(0.0, -0.012), out, t.form, born));
+                        t.form = f;
+                    }
                     Mark::Card(u) => {
                         let deep = match u.rarity() {
                             Rarity::Common => 1,
@@ -274,13 +293,18 @@ impl Portrait {
                 draw_rectangle(q.x - r, q.y - r + 1.0, 2.0 * r + 1.0, 2.0 * r - 1.0, *col);
             }
         }
+        for (q, a, f, at) in &self.ships {
+            if *at < k {
+                crate::dibujo_dentro::draw_pilot(atlas, *f, put(*q), *a, 0.55, WHITE);
+            }
+        }
         // en la raíz, el punto blanco; en la punta, donde quedó tu nave
         let q = put(Vec2::ZERO).floor();
         draw_rectangle(q.x - 1.0, q.y - 1.0, 3.0, 3.0, pal(26));
         draw_rectangle(q.x, q.y, 1.0, 1.0, WHITE);
         if k > 0.86 {
             let q = put(self.tip) - vec2(0.0, 9.0);
-            crate::dibujo_dentro::draw_pilot(atlas, q, -PI * 0.5, 0.74, WHITE);
+            crate::dibujo_dentro::draw_pilot(atlas, self.form, q, -PI * 0.5, 0.74, WHITE);
         }
     }
 }

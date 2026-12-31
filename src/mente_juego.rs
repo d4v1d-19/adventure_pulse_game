@@ -220,7 +220,7 @@ impl Game {
             self.parts.ring(q, Ramp::Red, 26, 95.0, 0.35);
             self.boom(q, 5.0, Ramp::Red);
             let d = q.distance(p);
-            if d < READ_R + HITBOX && !self.temp(Boost::Ghost) {
+            if d < READ_R + hitbox() && !self.temp(Boost::Ghost) {
                 self.run.mind.hits += 1;
                 self.hurt_by(crate::flaqueza::Blow::Read);
                 if gen_range(0, 4) == 0 && self.run.mind.voice.is_none() {

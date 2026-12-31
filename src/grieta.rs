@@ -115,7 +115,7 @@ impl World {
         }
     }
 
-    fn ambient(self) -> Vec3 {
+    pub fn ambient(self) -> Vec3 {
         match self {
             World::Throne => vec3(0.42, 0.34, 0.44),
             _ => vec3(0.5, 0.5, 0.6),
@@ -513,6 +513,7 @@ impl Game {
 
     /// Terminó lo que había que hacer del otro lado: premio y de vuelta a casa.
     pub fn close_rift(&mut self, prize: bool) {
+        self.note(&format!("se cierra la grieta, premio={prize} s={:.0}", self.rift.t));
         if self.rift.phase != Phase::In {
             return;
         }
@@ -920,7 +921,7 @@ impl Game {
     }
 
     /// Los planetas nuevos.
-    fn zone_look(&self, z: Zone, base: AltLook) -> Option<AltLook> {
+    pub fn zone_look(&self, z: Zone, base: AltLook) -> Option<AltLook> {
         Some(match z {
             Zone::Heart => AltLook {
                 id: crate::suelos::ground_id(Zone::Heart)?,

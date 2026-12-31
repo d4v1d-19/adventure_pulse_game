@@ -8,6 +8,7 @@
 
 use crate::dibujo::{disc, line, ring};
 use crate::flaqueza::Blow;
+use crate::flota::Form;
 use crate::gfx::*;
 use crate::grieta::Phase;
 use crate::jefes::{Beam, ShotKind};
@@ -354,6 +355,12 @@ impl Game {
         let side = 2 - w.ally as usize;
         let h = w.hulls[4 + side].clone();
         let grit = (0.62 + 0.24 * self.run.climb()) * self.run.edge();
+        // la de papel le saca menos a algo tan grande: que no se vuelva eterno
+        let grit = if self.run.form == Form::Paper {
+            grit * 0.75
+        } else {
+            grit
+        };
         let guns: Vec<Gun> = h
             .posts
             .iter()

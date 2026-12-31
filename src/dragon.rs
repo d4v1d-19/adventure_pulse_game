@@ -243,8 +243,8 @@ impl Dragon {
         }
         let head = self.pos + Vec2::from_angle(self.ang) * 10.0;
         let n = self.lamps.len();
-        (head.distance(p) < 15.0 + HITBOX
-            || (0..n).any(|i| self.lantern(i).0.distance(p) < radius(i, n) * 0.84 + HITBOX))
+        (head.distance(p) < 15.0 + hitbox()
+            || (0..n).any(|i| self.lantern(i).0.distance(p) < radius(i, n) * 0.84 + hitbox()))
         .then_some(Blow::Crash)
     }
 

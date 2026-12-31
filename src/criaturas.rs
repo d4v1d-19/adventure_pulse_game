@@ -47,6 +47,11 @@ pub struct Beasts {
     pub pit: Material,
     /// Tu nave de cerca, y su reverso.
     pub ship: Material,
+    /// Tus otras versiones, y el mundo de papel de una de ellas.
+    pub fleet: Material,
+    pub paper: Material,
+    /// El chorro de fuego de la RAPTORA.
+    pub flame: Material,
     /// El Corazón, con su ojo.
     pub heart: Material,
     /// Los jefes de siempre: la Excavadora, la Medusa, el Núcleo y el Leviatán.
@@ -157,6 +162,9 @@ impl Beasts {
             wave: go!(beast!("onda")),
             pit: go!(beast!("hoyito")),
             ship: go!(beast!("nave")),
+            fleet: go!(beast!("flota")),
+            paper: go!(beast!("papel")),
+            flame: go!(beast!("llama")),
             heart: go!(beast!("corazon")),
             digger: go!(beast!("excavadora")),
             jelly: go!(beast!("medusa")),
@@ -192,6 +200,24 @@ impl Beasts {
         p.p[0] = vec4(u.x, u.y, v.x, v.y);
         p.p[1] = vec4(w, loose as u8 as f32, 1.0, steam as u8 as f32);
         self.draw(&self.jet, lo, &p);
+    }
+
+    pub fn white(&self) -> &Texture2D {
+        &self.white
+    }
+
+    /// Deja puesto un molde sin recortes, para llenar con él la figura que se quiera.
+    pub fn wear(&self, m: &Material, pose: &Pose) {
+        m.set_uniform("size", pose.size);
+        m.set_uniform("org", pose.org);
+        m.set_uniform("time", pose.time);
+        m.set_uniform("clip", Vec4::ZERO);
+        m.set_uniform("cut", Vec2::ZERO);
+        m.set_uniform("air", Vec4::ZERO);
+        m.set_uniform("p0", pose.p[0]);
+        m.set_uniform("p1", pose.p[1]);
+        m.set_uniform("p2", pose.p[2]);
+        gl_use_material(m);
     }
 
     /// Dibuja la criatura con su centro en `at`.

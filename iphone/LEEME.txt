@@ -48,7 +48,7 @@ Si no se encuentran, toquen CON CÓDIGO y díctense las cuatro letras. En las re
 hoteles, cafés y algunas oficinas) los aparatos no se pueden ver entre sí: ahí sirve compartir
 internet desde un teléfono.
 ¿No hay nadie cerca? Toca CON UN ROBOT y lo pruebas con un compañero automático.
-Los dos necesitan la misma versión del juego (5.1).
+Los dos necesitan la misma versión del juego (5.2).
 
 Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
 - LO QUE SE TE ESCAPA LE CAE AL OTRO. Si una nave se te va por la izquierda, entra a su pantalla.
@@ -66,6 +66,28 @@ Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
   otra no, se vuelve a levantar.
 - EL CORAZÓN los conoce a los dos: el reverso que te manda es el del otro. Y el último latido es
   de los dos: hay que soltar el Pulso a la vez.
+
+LO NUEVO DE LA VERSIÓN 5.2
+- OCHO NAVES. Cuando se acaba la definitiva TUS OTRAS VERSIONES eliges con cuál sigues volando, y
+  así cada vez que la usas. (Sale entre las opciones al vencer a tu primer jefe.) Cada una pelea a su
+  manera, y a las grandes es más fácil darles, pero traen algo a cambio:
+    LA TUYA ..... tu cañón de siempre. El Pulso se carga 30% más rápido.
+    DESVELADA ... estrellas que buscan solas. Cada 33 roces se cumple un deseo.
+    VETERANA .... grande. Obuses que revientan; su plancha para una bala de frente y se repara
+                  sola. La mejor contra los jefes.
+    RAPTORA ..... grande. Fuego de cerca que quema las balas. Cada 120 piezas que muerde, +1 casco.
+    MAJESTAD .... la más grande. Anillos de balas, y las que rozas se ponen de tu lado.
+    GRULLA ...... la más chica. Dardos que van y regresan; el aire de las balas la aparta.
+    NEÓN ........ rayos que atraviesan y doblan en esquina. Al moverte pintas un muro que para balas.
+- CAMBIAR ES OPCIONAL. Toca NO CAMBIAR y sigues como venías. Y siempre puedes volver a la tuya:
+  en la pausa, toca VOLVER A TU NAVE.
+- ECLIPSE, LA LEGENDARIA. Es tu propia nave, la que cayó al agujero negro, y sigue congelada en el
+  borde. Cuando llegues a ese escenario, acércate y quédate junto a ella hasta que se revienten los
+  hilos que la detienen. Su Pulso abre un agujero negro que se traga las balas y los láseres, y no se
+  va hasta que tú lo cierras con el mismo botón.
+- EL CORAZÓN LLEVA LA CUENTA de cada segundo que lo usas. Al llegar con él, decide: si pasaste de 90,
+  quiere ver si eres tan bueno sin poderes cósmicos. Te arranca la nave, vuelves a la tuya... y tu
+  reverso sale volando en ella. Si supiste parar, te deja quedártela.
 
 LO NUEVO DE LA VERSIÓN 5.1
 - CADA JEFE LLEGA A SU MANERA. La Excavadora revienta el asteroide donde venía escondida, la Medusa

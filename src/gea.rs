@@ -341,14 +341,14 @@ impl Gea {
             Stage::Fight => {
                 let moon = (0..2).any(|i| {
                     let (q, front) = self.moon_at(i);
-                    self.moons[i].gone <= 0.0 && front && q.distance(p) < 15.0 + HITBOX
+                    self.moons[i].gone <= 0.0 && front && q.distance(p) < 15.0 + hitbox()
                 });
-                (moon || p.distance(self.pos) < self.r * 0.97 + HITBOX).then_some(Blow::Crash)
+                (moon || p.distance(self.pos) < self.r * 0.97 + hitbox()).then_some(Blow::Crash)
             }
             Stage::Inside => self
                 .nerve
                 .as_ref()
-                .is_some_and(|n| n.t > 0.6 && n.pos.distance(p) < 26.0 + HITBOX)
+                .is_some_and(|n| n.t > 0.6 && n.pos.distance(p) < 26.0 + hitbox())
                 .then_some(Blow::Crash),
             _ => None,
         }

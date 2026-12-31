@@ -70,6 +70,18 @@ fn build_atlas() -> Atlas {
     }
     arts.push((Art::Rock(crate::dinos::ROCK_R, 9), 71));
     arts.push((Art::Mate(1.0), HERO));
+    // tus otras versiones, y sus copias cada vez más chicas
+    let sized = |w: usize, k: f32| {
+        let k = k * crate::flota::FORMS[w].size();
+        let side = crate::cascos::BOX[w - 1] as f32;
+        (Art::Form(w, k), ((side * k).ceil() as usize).max(5) | 1)
+    };
+    arts.extend((1..=7).map(|w| sized(w, 1.0)));
+    arts.extend(
+        (1..=7)
+            .flat_map(|w| (0..COPIES).map(move |i| (w, i)))
+            .map(|(w, i)| sized(w, copy_scale(i))),
+    );
     Atlas::build(&arts)
 }
 
@@ -77,7 +89,7 @@ fn build_atlas() -> Atlas {
 const FEW: usize = 900;
 
 /// Cuántos pasos da la barra de carga (uno por shader).
-const SHADERS: usize = 52;
+const SHADERS: usize = 55;
 
 /// Bucle principal del juego (lo arranca `start` en lib.rs).
 pub async fn run() {
@@ -268,6 +280,10 @@ pub async fn run() {
         if (click && game.fx_rect().is_some_and(|r| grow(r, 1.0).contains(game.mouse))) || is_key_pressed(KeyCode::F) {
             game.fx.soft = !game.fx.soft;
         }
+        let homeward = click && game.home_rect().is_some_and(|r| grow(r, 1.0).contains(game.mouse));
+        if homeward || (is_key_pressed(KeyCode::V) && game.mode == Mode::Play) {
+            game.go_home();
+        }
         let alone = click && game.alone_rect().is_some_and(|r| grow(r, 4.0).contains(game.mouse));
         if alone {
             // ya no se espera al otro
@@ -284,6 +300,13 @@ pub async fn run() {
                 Mode::Play if click && !game.pad.enabled && !game.paused => {
                     let p = game.mouse;
                     game.duo_tap(p);
+                }
+                Mode::Pick if game.pick == PickKind::Ship => {
+                    if start_key {
+                        game.hangar_take();
+                    } else {
+                        game.hangar_tap(game.mouse);
+                    }
                 }
                 Mode::Pick if !start_key => {
                     if let Some(i) = game.card_rects().iter().position(|r| r.contains(game.mouse)) {
@@ -321,9 +344,34 @@ pub async fn run() {
             if is_key_pressed(KeyCode::T) {
                 game.buy_extra();
             }
-            for (i, k) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().enumerate() {
+            const KEYS: [KeyCode; 8] = [
+                KeyCode::Key1,
+                KeyCode::Key2,
+                KeyCode::Key3,
+                KeyCode::Key4,
+                KeyCode::Key5,
+                KeyCode::Key6,
+                KeyCode::Key7,
+                KeyCode::Key8,
+            ];
+            for (i, k) in KEYS.into_iter().enumerate() {
                 if is_key_pressed(k) {
                     game.choose(i);
+                }
+            }
+            if game.pick == PickKind::Ship {
+                let hit = |v: &[KeyCode]| v.iter().any(|k| is_key_pressed(*k));
+                if hit(&[KeyCode::Left, KeyCode::A, KeyCode::Up, KeyCode::W]) {
+                    game.hangar_move(-1);
+                }
+                if hit(&[KeyCode::Right, KeyCode::D, KeyCode::Down, KeyCode::S]) {
+                    game.hangar_move(1);
+                }
+                if hit(&[KeyCode::Space, KeyCode::E]) {
+                    game.hangar_take();
+                }
+                if hit(&[KeyCode::Escape, KeyCode::N]) {
+                    game.hangar_skip();
                 }
             }
         }
@@ -425,6 +473,19 @@ pub async fn run() {
                         } else {
                             game.debug_formation(n);
                         }
+                    }
+                }
+                if is_key_pressed(O) {
+                    // la nave que sigue; con mayúsculas, el hangar
+                    use crate::flota::Form;
+                    if is_key_down(LeftShift) {
+                        game.flota.due = true;
+                    } else {
+                        let f = Form::from_id(game.run.form as u8 + 1);
+                        if f == Form::Eclipse {
+                            game.run.dark = crate::eclipse::Dark::Yours;
+                        }
+                        game.swap_to(f);
                     }
                 }
                 if is_key_pressed(C) {
