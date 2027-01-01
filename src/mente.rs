@@ -648,7 +648,7 @@ impl Mente {
             let pct = (self.reading() * 100.0).round() as i32;
             if self.say_once(
                 3,
-                format!("YA TE LEO UN {pct}%. MÍRATE: ESA SILUETA ERES TÚ EN UN MOMENTO."),
+                format!("YA ADIVINO EL {pct}% DE TUS GIROS. MÍRATE: ESA SILUETA ERES TÚ EN UN MOMENTO."),
             ) {
                 return Some(Counter::Volley);
             }

@@ -139,10 +139,16 @@ impl Game {
             && !self.nest.busy()
             && self.nest.breach <= 0.0
             && !self.titan_hush()
+            && !self.debut()
+            && !self.rescuing()
             && !self.fenix.rising()
             && !self.staging()
+            // ni a media canción, ni mientras se levanta un definitivo
+            && self.last_boss().is_none_or(|u| !u.scene())
+            && self.heart().is_none_or(|h| h.called.as_ref().is_none_or(|c| !c.scene()))
             && self.held <= 0.0
             && !self.duo_busy()
+            && !self.barred(crate::balanza::Guard::Ship)
             && !self.duo_fallen()
             && !matches!(self.rift.phase, Phase::Open | Phase::Close)
     }
@@ -519,6 +525,7 @@ impl Game {
         let mine = self.has_form(f);
         let says = match (mine, self.run.dark) {
             (true, _) => vec![(f.gun(), WHITE), (f.perk(), pal(12)), (f.flaw(), pal(29))],
+            _ if self.form_lost(f) => vec![("SU REALIDAD SE APAGÓ", pal(29)), ("YA NO HAY A QUIÉN LLAMAR", pal(21))],
             (_, Dark::Taken) => vec![
                 ("EL CORAZÓN SE LA QUEDÓ", pal(29)),
                 ("DIJO QUE ERA SUFICIENTE", pal(21)),
@@ -668,7 +675,7 @@ impl Game {
             let k = (1.0 - ease(0.10, 0.45, h.wide[i])) * see;
             if k > 0.02 {
                 // el nombre de las cerradas, letra bajo letra
-                let s: Vec<char> = if self.has_form(f) {
+                let s: Vec<char> = if self.has_form(f) || self.form_lost(f) {
                     tr(f.name()).chars().collect()
                 } else {
                     "???".chars().collect()

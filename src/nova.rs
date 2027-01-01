@@ -568,7 +568,7 @@ impl Game {
         // el hueco se calcula para la altura por donde va a pasar junto a ti
         let y = gen_range(b.y * 0.2, b.y * 0.8);
         let at = vec2(b.x * 0.28, y) - c;
-        let half = (36.0 - 1.2 * self.run.depth()).max(28.0) / at.length();
+        let half = (36.0 - 1.2 * self.run.deep()).max(28.0) / at.length();
         self.nova.fronts.push(Front {
             r,
             v: v * self.bspeed().min(1.5),

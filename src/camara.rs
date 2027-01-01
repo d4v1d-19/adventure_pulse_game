@@ -214,6 +214,7 @@ impl Game {
         self.land.rescale(k);
         self.fenix.rescale(k);
         self.flota.rescale(k);
+        self.run.debt.rescale(k);
         if let Some(p) = &mut self.power {
             p.rescale(k);
         }
@@ -230,7 +231,13 @@ impl Game {
 
     /// Un movimiento del dedo en la pantalla, convertido a movimiento en el mundo.
     pub fn drag_to_world(&self, d: Vec2) -> Vec2 {
-        rot(d, if self.cam.turned { FRAC_PI_2 } else { 0.0 }) * self.cam.zoom
+        // con tu pieza de cabeza (`rompecabezas.rs`), la nave sigue yendo a donde va tu dedo
+        let hand = if self.puzzle().is_some_and(|p| p.upside(self.player, self.bounds)) {
+            -1.0
+        } else {
+            1.0
+        };
+        rot(d, if self.cam.turned { FRAC_PI_2 } else { 0.0 }) * self.cam.zoom * hand
     }
 
     /// Rectángulo del mundo que cubre toda la textura, con sus márgenes.
@@ -284,6 +291,8 @@ impl Game {
             | BossKind::Husk(_)
             | BossKind::Maw => 4.0 / 3.0,
             BossKind::Titan(z) => crate::titanes::Titan::zoom(z),
+            // primero llega el de siempre; cuando se levanta entero, se abre más
+            BossKind::Last(_) => 1.18,
             _ => 1.0,
         }
     }

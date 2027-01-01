@@ -1428,7 +1428,20 @@ uniform vec4 feed;
 uniform vec4 focus;
 uniform float hue;
 uniform float rush;
+// el rompecabezas del Núcleo definitivo: columnas, filas, cuánto se separan
+uniform vec4 grid;
+// por pieza: dónde se ve y de dónde sale (píxeles); giro, tamaño, calor y borrado; y sus orillas
+uniform vec4 tile[8];
+uniform vec4 tspin[8];
+uniform vec4 tside[8];
+// la boca de la Excavadora definitiva: centro, radio, cuántas veces cabe la pantalla en ella
+uniform vec4 maw;
+uniform float dive;
 
+vec3 wheel(float h) {
+    vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    return c * c * (3.0 - 2.0 * c);
+}
 float hash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -1447,6 +1460,50 @@ vec3 spin(vec3 c, float a) {
 void main() {
     vec2 vp = uv * vres;
     vec2 q = vp + shake;
+    vec2 lo = vec2(0.0);
+    vec2 half_ = vec2(1.0);
+    vec4 ti = vec4(0.0);
+    vec4 sd = vec4(0.0);
+    bool mine = true;
+    if (grid.x > 0.5) {
+        // cada pieza muestra otro lugar del mundo
+        half_ = vres / grid.xy * 0.5;
+        vec2 src = vec2(-1.0);
+        bool got = false;
+        for (int i = 0; i < 8; i++) {
+            if (float(i) >= grid.x * grid.y) break;
+            vec2 d = q - tile[i].xy;
+            float s = sin(-tspin[i].x);
+            float c = cos(-tspin[i].x);
+            d = vec2(d.x * c - d.y * s, d.x * s + d.y * c) / tspin[i].y;
+            if (abs(d.x) < half_.x && abs(d.y) < half_.y) {
+                lo = d;
+                ti = tspin[i];
+                sd = tside[i];
+                src = tile[i].zw + d;
+                mine = abs(float(i) - grid.w) < 0.5;
+                got = true;
+            }
+        }
+        if (!got) {
+            // detrás de la pantalla no hay nada: ceros y unos
+            vec2 g = floor(vp / (5.0 * px));
+            float on = step(0.86, hash(g + floor(time * 5.0 + hash(g.xx) * 9.0)));
+            gl_FragColor = vec4(vec3(0.01, 0.02, 0.05) + vec3(0.05, 0.30, 0.42) * on * 0.6, 1.0);
+            return;
+        }
+        q = src;
+    }
+    bool inner = false;
+    if (maw.z > 0.5) {
+        // adentro de la boca cabe la pantalla entera, y adentro de esa, otra vez
+        vec2 d = (q - maw.xy) * pow(maw.w, -dive);
+        if (length(d) < maw.z) {
+            inner = true;
+            d *= maw.w;
+        }
+        q = maw.xy + d;
+    }
     vec3 add = vec3(0.0);
     float dim = 1.0;
     if (focus.z > 0.01) {
@@ -1515,6 +1572,7 @@ void main() {
         }
     }
     vec2 tsz = vres + 2.0 * margin;
+    vec2 far = q / vres;
     q = clamp(q, vec2(1.0 - margin), vres + margin - 1.0);
     vec2 cellp = floor(q) + 0.5 + margin;
     vec2 away = (uv - 0.5) * 2.0;
@@ -1523,6 +1581,13 @@ void main() {
     col.r = texture2D(Texture, (cellp + ab) / tsz).r;
     col.g = texture2D(Texture, cellp / tsz).g;
     col.b = texture2D(Texture, (cellp - ab) / tsz).b;
+    if (inner) {
+        // lo que se sale del cuadro son rayas que siguen hacia afuera
+        vec2 c = maw.xy / vres;
+        vec2 f = (far - c) / (0.5 - 3.0 * px / vres);
+        float m = max(1.0, max(abs(f.x), abs(f.y)));
+        col = texture2D(Echo, clamp(c + (far - c) / m, 0.002, 0.998)).rgb * (1.0 - 0.55 * (1.0 - 1.0 / (m * m)));
+    }
     if (rush > 0.01) {
         // estirón: promedia hacia el centro
         vec2 d = (q - focus.xy) * rush * 0.09;
@@ -1533,7 +1598,7 @@ void main() {
         col = mix(col, max(col, acc / 6.0 * 1.25), min(1.0, rush * 1.6));
     }
     col *= (1.0 - hole) * dim;
-    col += texture2D(Bloom, (q + margin) / tsz).rgb * bloom;
+    if (!inner) col += texture2D(Bloom, (q + margin) / tsz).rgb * bloom;
     if (feed.x > 0.01) {
         // el cuadro anterior, un poco más grande, girado y con otro color
         vec2 u = (uv - focus.xy / vres) * (1.0 - feed.y);
@@ -1554,6 +1619,40 @@ void main() {
     }
     if (abs(hue) > 0.002) col = max(spin(col, hue), 0.0);
     col += add;
+    if (grid.x > 0.5) {
+        vec2 e = half_ - abs(lo);
+        float m = min(e.x, e.y);
+        float k = e.x < e.y ? (lo.x < 0.0 ? sd.x : sd.y) : (lo.y < 0.0 ? sd.z : sd.w);
+        // tu pieza se ve encendida; las demás, un poco menos
+        col *= mine ? 1.06 : 0.70;
+        // lo que se va a borrar: rayas que corren y una cuenta que sube desde abajo
+        if (ti.z > 0.0) {
+            float h = step(fract((lo.x + lo.y) / (11.0 * px) - time * 1.5), 0.24);
+            col = mix(col, vec3(1.0, 0.10, 0.18), (0.10 + 0.30 * ti.z) * h);
+            float y = lo.y / half_.y * 0.5 + 0.5;
+            if (y > 1.0 - ti.z) col = mix(col, vec3(1.0, 0.08, 0.16), 0.16 + 0.14 * ti.z);
+            if (abs(y - 1.0 + ti.z) * half_.y * 2.0 < 1.1 * px) col = vec3(1.0, 0.72, 0.60);
+        }
+        if (ti.w > 0.0) {
+            vec2 bl = floor(lo / (4.0 * px));
+            float n = hash(bl + floor(time * 24.0));
+            vec3 z = n > 0.62 ? vec3(0.90, 0.97, 1.0) : n > 0.34 ? vec3(0.06, 0.20, 0.72) : vec3(0.0);
+            col = mix(col, z, smoothstep(0.0, 0.45, ti.w));
+        }
+        // por la orilla celeste se sale; por la roja, no
+        float w = 2.0 * px;
+        if (k > 7.5 && k < 8.5 && m < 15.0 * px) {
+            float along = e.x < e.y ? lo.y : lo.x;
+            float ch = m + abs(mod(along, 16.0 * px) - 8.0 * px);
+            if (fract(ch / (8.0 * px) + time * 2.2) < 0.34) col = mix(col, vec3(0.35, 1.0, 0.96), 0.72);
+        }
+        if (m < w * 2.0) {
+            vec3 c = k > 8.5 ? vec3(0.14, 0.16, 0.26)
+                : k > 7.5 ? mix(vec3(0.30, 1.0, 0.96), vec3(1.0), 0.5 + 0.5 * sin(time * 9.0))
+                : k > 6.5 ? vec3(1.0, 0.16, 0.24) : wheel(k);
+            col = m < w ? c : mix(col, c * 0.5, 0.55);
+        }
+    }
     float g = dot(col, vec3(0.3, 0.5, 0.2));
     col = mix(col, g * vec3(0.55, 0.9, 1.35), warp * 0.6);
     vec2 c = uv - 0.5;
@@ -2253,6 +2352,12 @@ impl Mats {
                     UniformDesc::new("focus", Float4),
                     UniformDesc::new("hue", Float1),
                     UniformDesc::new("rush", Float1),
+                    UniformDesc::new("grid", Float4),
+                    UniformDesc::new("tile", Float4).array(crate::rompecabezas::TILES),
+                    UniformDesc::new("tspin", Float4).array(crate::rompecabezas::TILES),
+                    UniformDesc::new("tside", Float4).array(crate::rompecabezas::TILES),
+                    UniformDesc::new("maw", Float4),
+                    UniformDesc::new("dive", Float1),
                 ],
                 &["Bloom", "Echo"],
                 PipelineParams::default(),

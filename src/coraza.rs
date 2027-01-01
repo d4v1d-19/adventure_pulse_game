@@ -166,13 +166,17 @@ impl Game {
 
     /// Conviene soltar una reparación: siempre si vas herido; con cascos de sobra, a veces.
     pub fn wounded(&self) -> bool {
-        self.hull < self.hull_max && (self.hull <= 3 || gen_range(0, 3) == 0)
+        !self.barred(crate::balanza::Guard::Mend)
+            && self.hull < self.hull_max
+            && (self.hull <= 3 || gen_range(0, 3) == 0)
     }
 
     /// Un casco más y todo reparado; en el tope, solo repara. Dice si subió.
     pub fn raise_hull(&mut self) -> bool {
-        let up = self.hull_max < HULL_TOP;
-        if up {
+        let up = self.hull_cap() < HULL_TOP;
+        if up && self.barred(crate::balanza::Guard::Hulls) {
+            self.balanza.caged += 1;
+        } else if up {
             self.hull_max += 1;
         }
         self.hull = self.hull_max;
@@ -414,8 +418,10 @@ impl Game {
         }
     }
 
-    /// Te dieron: se calma un poco.
+    /// Te dieron: se calma según lo que te costó. Con cascos de sobra, casi nada.
     pub fn calm_down(&mut self, k: f32) {
+        let fat = ((self.hull - 2) as f32 / 3.0).clamp(0.0, 1.0);
+        let k = k * (1.0 - 0.72 * fat);
         let was = self.run.alert;
         self.run.alert = (was - k).max(0.0);
         if self.run.alert.floor() < was.floor() {
@@ -587,7 +593,7 @@ impl Game {
                 // te sigue con la mira y al final la clava: ahí es cuando hay que quitarse
                 if r.t < WARN - LOCK {
                     // si ya sabe a dónde vas, apunta ahí
-                    let to = if self.run.file.has(crate::expediente::Page::Reflex) {
+                    let to = if self.run.file.knows(crate::expediente::Page::Reflex) {
                         let t = LOCK + s.distance(p) / THROW;
                         self.run.mind.foresee(t * 0.8).unwrap_or(p)
                     } else {

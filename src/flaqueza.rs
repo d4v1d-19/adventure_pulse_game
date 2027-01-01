@@ -434,7 +434,7 @@ impl Game {
         let b = self.bounds;
         let p = self.player;
         let turn = self.run.weak.turn;
-        let hard = 1 + (self.run.depth() * 0.5) as usize;
+        let hard = 1 + (self.run.deep() * 0.5) as usize;
         let ramp = blow.ramp();
         let mut ray = |a: Vec2, z: Vec2, warn: f32, life: f32, vel: Vec2| {
             self.beams.push(Beam {

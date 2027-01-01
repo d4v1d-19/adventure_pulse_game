@@ -94,7 +94,7 @@ pub fn too_much(secs: f32) -> bool {
 impl Game {
     /// ¿Puedes elegir esa nave?
     pub fn has_form(&self, f: Form) -> bool {
-        f != Form::Eclipse || self.run.dark == Dark::Yours
+        (f != Form::Eclipse || self.run.dark == Dark::Yours) && !self.form_lost(f)
     }
 
     // ───────────────────────── sacarla ─────────────────────────
@@ -568,7 +568,8 @@ impl Game {
     /// A cuál te puedes pasar cuando quieras: de cualquiera, a la tuya; y si ya rescataste a la
     /// oscura, de la tuya a ella. Siempre, menos mientras el Corazón te tiene agarrado.
     pub fn other_ship(&self) -> Option<Form> {
-        if !self.alive || self.flota.big > 0.0 || self.duo_fallen() {
+        // (mientras ayudas a otra realidad, te necesitan con esa nave)
+        if !self.alive || self.flota.big > 0.0 || self.duo_fallen() || self.rescuing() {
             return None;
         }
         match self.run.form {

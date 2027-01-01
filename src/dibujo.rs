@@ -13,6 +13,7 @@ use crate::jefes::ShotKind;
 use crate::juego::*;
 use crate::mejoras::*;
 use crate::naves::*;
+use crate::sellos::Seal;
 use crate::sonido::Mute;
 use crate::zonas::*;
 use macroquad::prelude::*;
@@ -222,6 +223,7 @@ impl Game {
             self.fenix.lights(&mut v, self.player, self.bounds.y);
             self.power_lights(&mut v);
             self.form_lights(&mut v);
+            self.debt_lights(&mut v);
             self.pit_lights(&mut v);
         }
         self.land_lights(&mut v);
@@ -355,6 +357,7 @@ impl Game {
         self.draw_duo_night();
         self.draw_relics(mats);
         self.draw_rift_ground();
+        self.draw_page_ground(mats);
         self.draw_land_ground(mats);
         self.draw_heart_back(mats);
         self.draw_wanted(atlas);
@@ -574,6 +577,7 @@ impl Game {
         }
 
         self.draw_extra(atlas);
+        self.draw_debt();
         self.draw_rift(atlas, mats);
         self.draw_titan(atlas, mats);
         self.draw_land();
@@ -601,6 +605,8 @@ impl Game {
                 draw_rectangle(p.x, p.y - 6.0, 1.0, 2.0, pal(8));
             }
         }
+        self.draw_echo();
+        self.draw_here();
         for k in &self.pickups {
             if k.life < 3.0 && (k.life * 8.0).fract() < 0.4 {
                 continue;
@@ -907,6 +913,7 @@ impl Game {
             ring(c, r - 2.0, alpha(pal(18), 0.7));
             ring(c, (r - 6.0).max(1.0), alpha(pal(17), 0.4));
         }
+        self.draw_weighing(mats);
     }
 
     /// Textos que van dentro de la escena. La cámara puede estar girada o lejos: se escriben
@@ -985,7 +992,7 @@ impl Game {
             PickKind::Power => self.power_offers().len(),
             PickKind::Gift => self.offers.len(),
             PickKind::Wait => 0,
-            PickKind::Kin => return vec![Rect::new(0.0, 0.0, self.screen.x, self.screen.y)],
+            PickKind::Kin | PickKind::Call => return vec![Rect::new(0.0, 0.0, self.screen.x, self.screen.y)],
             // no son cartas: se tocan en `hangar_tap`
             PickKind::Ship => 0,
         };
@@ -997,15 +1004,23 @@ impl Game {
         let w = ((vw - 2.0 * self.inset() - 24.0 - gap * (n as f32 - 1.0)) / n as f32)
             .min(156.0)
             .floor();
+        // angostas (iPad): el texto se parte, así que van más altas
+        let thin = self.pick == PickKind::Route && w < 110.0;
         let h = match self.pick {
+            PickKind::Route if thin => (vh - 90.0).clamp(128.0, 152.0).floor(),
             PickKind::Route => (vh * 0.5).clamp(96.0, 128.0).floor(),
+            PickKind::Power if w < 110.0 => 156.0,
             PickKind::Power => 142.0,
             _ => (vh * 0.55).clamp(112.0, 134.0).floor(),
         };
         let total = w * n as f32 + gap * (n as f32 - 1.0);
         let x0 = ((vw - total) * 0.5).floor();
         let low = matches!(self.pick, PickKind::Upgrade | PickKind::Gift);
-        let y0 = ((vh - h) * 0.5 + if low { 4.0 } else { 10.0 }).floor();
+        let y0 = if thin {
+            44.0
+        } else {
+            ((vh - h) * 0.5 + if low { 4.0 } else { 10.0 }).floor()
+        };
         (0..n).map(|i| Rect::new(x0 + i as f32 * (w + gap), y0, w, h)).collect()
     }
 
@@ -1323,7 +1338,9 @@ impl Game {
                 PickKind::Route => {
                     let turn = self.duo.as_ref().filter(|d| d.on).map(|d| d.my_turn());
                     let title = match turn {
-                        _ if self.routes.len() == 1 => "EL FINAL TE ESPERA".to_string(),
+                        _ if self.routes.first().is_some_and(|r| r.zone == Zone::Heart) => {
+                            "EL FINAL TE ESPERA".to_string()
+                        }
                         Some(true) => "TE TOCA ELEGIR LA RUTA".to_string(),
                         Some(false) => format!("LA RUTA LA ELIGE {}", self.mate_name()),
                         None => "ELIGE TU RUTA".to_string(),
@@ -1343,7 +1360,11 @@ impl Game {
                         panel(r.x, r.y, r.w, r.h, zc);
                         draw_rectangle(r.x + 1.0, r.y + 1.0, r.w - 2.0, 3.0, zc);
                         let mid = r.x + r.w * 0.5;
-                        let mut y = r.y + 16.0;
+                        let mut y = r.y + 15.0;
+                        let seal = Seal::at(route.zone, route.boss.kind, self.run.lap)
+                            .filter(|s| self.seals_left().contains(s));
+                        // en la primera vuelta todos guardan uno: no hace falta decirlo en cada carta
+                        let every = self.run.lap == 0;
                         // lo que no quepa en un renglón va en dos
                         let lines = |s: &str, y: &mut f32, c: Color| {
                             for l in wrap(txt, s, r.w - 5.0) {
@@ -1351,26 +1372,50 @@ impl Game {
                                 *y += 9.0;
                             }
                         };
-                        text_c(route.zone.name(), mid, y, 8, pal(19));
-                        y += 11.0;
-                        for l in route.zone.blurb() {
+                        lines(route.zone.name(), &mut y, pal(19));
+                        y += 1.0;
+                        // en una carta angosta no cabe todo: primero se va lo que solo adorna
+                        let thin = r.w < 110.0;
+                        let star = matches!(route.zone, Zone::Nova | Zone::Hole);
+                        let dread = self.dread_of(route.boss.kind).is_some();
+                        let words = match thin {
+                            false => 2,
+                            true => !(star || dread) as usize,
+                        };
+                        for l in route.zone.blurb().into_iter().take(words) {
                             lines(l, &mut y, pal(20));
                         }
-                        y += 2.0;
+                        y += 1.0;
                         let long = format!("JEFE: {}", route.boss.name);
                         let name = if txt.width(&long, 8) <= r.w - 4.0 {
                             &long
                         } else {
                             route.boss.name
                         };
-                        lines(name, &mut y, pal(8));
-                        y -= 1.0;
+                        lines(name, &mut y, if seal.is_some() && !every { pal(10) } else { pal(8) });
+                        if dread {
+                            y += 1.0;
+                            y += 9.0 * self.draw_route_fear(txt, mats, route.boss.kind, mid, y, r.w);
+                        }
+                        y -= 3.0;
                         draw_rectangle(r.x + 8.0, y, r.w - 16.0, 1.0, pal(23));
-                        y += 11.0;
-                        text_c(route.modi.name(), mid, y, 8, ramp_color(route.modi.ramp(), 0.75));
                         y += 10.0;
-                        for l in route.modi.desc() {
+                        text_c(route.modi.name(), mid, y, 8, ramp_color(route.modi.ramp(), 0.75));
+                        y += 9.0;
+                        for l in route.modi.desc().into_iter().filter(|_| !(thin && star)) {
                             lines(l, &mut y, pal(21));
+                        }
+                        if let Some(s) = seal {
+                            // quien lo guarda está ahí: marco de oro y el sello en la esquina
+                            let k = 0.55 + 0.45 * (self.time * 3.0 + r.x * 0.02).sin();
+                            if !every {
+                                frame(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, 1.0, alpha(pal(10), k));
+                            }
+                            self.draw_seal(s, vec2(r.x - 5.0, r.y - 6.0), 15.0);
+                            let mut low = r.y + r.h - if thin { 14.0 } else { 5.0 };
+                            if !star && !every && y < low - 6.0 {
+                                lines("GUARDA UN SELLO", &mut low, pal(10));
+                            }
                         }
                         if route.zone == Zone::Wild {
                             // una muestra del lugar, con sus colores
@@ -1403,6 +1448,7 @@ impl Game {
                 PickKind::Upgrade | PickKind::Gift => self.draw_cards(txt, mats, &rects),
                 PickKind::Power => self.draw_powers(txt, mats, &rects),
                 PickKind::Kin => self.draw_birth(atlas, txt, mats),
+                PickKind::Call => self.draw_call(txt, mats),
                 PickKind::Ship => {}
             }
             if let Some(last) = rects.last().filter(|_| self.pick == PickKind::Route) {
@@ -1416,10 +1462,9 @@ impl Game {
                         pal(22),
                     );
                 }
-                if !self.run.visited.is_empty() {
-                    let w = (vw - 2.0 * self.inset() - 24.0).min(300.0);
-                    self.draw_file_strip(txt, mats, cx, (last.y + last.h + 33.0).min(vh - 18.0), w);
-                }
+                let w = (vw - 2.0 * self.inset() - 24.0).min(380.0);
+                let y = (last.y + last.h + 33.0).min(vh - 18.0);
+                self.draw_file_strip(txt, mats, cx, y, w);
             }
         }
 
@@ -1751,6 +1796,7 @@ impl Game {
         // puntos, multiplicador y Pulso
         self.draw_nova_plates(lx, rx);
         text("PUNTOS", lx, 10.0, 8, pal(22));
+        self.draw_crowns(txt, mats, lx + txt.width("PUNTOS", 8) + 7.0, 10.0);
         let s = fmt_num(self.score);
         text(&s, lx, 26.0, 16, pal(19));
         if self.mult > 1 {
@@ -1769,65 +1815,9 @@ impl Game {
             );
             text(&format!("X{}", self.mult), lx + w + 5.0, 26.0, 8, c);
         }
-        let bw = 62.0;
-        draw_rectangle(lx, 31.0, bw, 4.0, pal(24));
-        let full = self.pulse >= 1.0;
-        let pc = if full {
-            if blink {
-                pal(19)
-            } else {
-                pal(18)
-            }
-        } else {
-            pal(17)
-        };
-        draw_rectangle(lx, 31.0, (bw * self.pulse.min(1.0)).round(), 4.0, pc);
-        if self.pulse > 1.0 {
-            // segundo pulso guardado
-            draw_rectangle(lx, 31.0, (bw * (self.pulse - 1.0).min(1.0)).round(), 4.0, pal(28));
+        if !self.paused {
+            self.draw_pulse_bar(txt, mats, lx);
         }
-        frame(lx - 1.0, 30.0, bw + 2.0, 6.0, 1.0, pal(23));
-        let lent = self.duo_on() && !self.pulse_stays();
-        let dark = self.run.form == Form::Eclipse;
-        if self.pit_open() {
-            let s = if touch { "TOCA CERRAR" } else { "ESPACIO LO CIERRA" };
-            text(s, lx, 44.0, 8, if blink { WHITE } else { Form::Eclipse.coat() });
-        } else if full && dark && !lent {
-            if blink {
-                let s = if touch {
-                    "PULSO CÓSMICO LISTO"
-                } else {
-                    "PULSO CÓSMICO · ESPACIO"
-                };
-                text(s, lx, 44.0, 8, Form::Eclipse.coat());
-            }
-        } else if full && lent {
-            // entre dos, se va para el otro
-            let who = self.mate_name();
-            if self.mate_calls() {
-                let c = if (t * 7.0).fract() < 0.5 { WHITE } else { pal(10) };
-                text(&format!("¡{who} TE NECESITA!"), lx, 44.0, 8, c);
-            } else if blink {
-                text(&format!("PULSO PARA {who}"), lx, 44.0, 8, pal(18));
-            }
-        } else if full {
-            if blink {
-                text(
-                    if touch {
-                        "PULSO LISTO · 2º DEDO"
-                    } else {
-                        "PULSO LISTO · ESPACIO"
-                    },
-                    lx,
-                    44.0,
-                    8,
-                    pal(18),
-                );
-            }
-        } else {
-            text("PULSO · ROZA BALAS", lx, 44.0, 8, pal(22));
-        }
-        self.draw_form_plate(txt, mats, lx, 54.0);
 
         // casco y escudo
         for i in 0..self.hull_max {
@@ -1860,6 +1850,10 @@ impl Game {
             Ramp::Gold,
             1.0,
         );
+        if self.paused {
+            self.draw_pause(txt, mats, info);
+            return;
+        }
         // los ojos de la alerta, debajo; con pantalla táctil, al lado del botón de pausa
         let ax = rx - if touch { 17.0 } else { 0.0 };
         self.draw_alert(ax, 36.0);
@@ -1948,20 +1942,21 @@ impl Game {
         let x0 = (cx - barw * 0.5).round();
         // un fondo tenue: los escenarios ya no son lisos (la estrella y el hoyo ponen el suyo)
         let own = rift.is_none() && boss_hp.is_none() && self.centered();
+        // lo que ocupa el letrero de a qué le teme
+        let mut feared = 0.0;
         if !own && self.rift.inside() != Some(World::Still) {
             let two = rift.as_ref().is_some_and(|r| !r.sub.is_empty());
             let wide = rift.as_ref().map_or(0.0, |r| txt.width(&r.sub, 8)).max(barw);
-            plate(
-                (cx - wide * 0.5).round() - 7.0,
-                0.0,
-                wide + 14.0,
-                if two { 32.0 } else { 21.0 }
-                    + if rift.as_ref().is_some_and(|r| r.ally.is_some()) {
-                        9.0
-                    } else {
-                        0.0
-                    },
-            );
+            let tall = if two { 32.0 } else { 21.0 }
+                + if rift.as_ref().is_some_and(|r| r.ally.is_some()) {
+                    9.0
+                } else {
+                    0.0
+                };
+            plate((cx - wide * 0.5).round() - 7.0, 0.0, wide + 14.0, tall);
+            if rift.is_some() || boss_hp.is_some() {
+                feared = self.draw_fear(txt, mats, cx, tall + 1.0, barw);
+            }
         }
         if let Some(r) = &rift {
             text_c(r.name, cx, 10.0, 8, ramp_color(r.ramp, 0.85));
@@ -1981,6 +1976,7 @@ impl Game {
                     1.0,
                     ramp_color(r.ramp, 1.0),
                 );
+                self.draw_armor_bar(x0, 14.0, (barw * k.clamp(0.0, 1.0)).round());
             }
             if !r.sub.is_empty() {
                 text_c(&r.sub, cx, 28.0, 8, pal(20));
@@ -2019,6 +2015,7 @@ impl Game {
                 1.0,
                 pal(29),
             );
+            self.draw_armor_bar(x0, 14.0, (barw * (hp / max.max(1.0)).clamp(0.0, 1.0)).round());
         } else if self.nest.depth > 0 {
             text_c(self.nest.name(), cx, 10.0, 8, ramp_color(self.nest.ramp(), 0.75));
             self.draw_depth(cx - 6.0, 14.0);
@@ -2027,7 +2024,18 @@ impl Game {
         } else if self.in_nova() {
             self.draw_nova_bar(txt, mats, cx, barw);
         } else {
-            text_c(zone.name(), cx, 10.0, 8, ramp_color(zone.ramp(), 0.75));
+            let c = ramp_color(zone.ramp(), 0.75);
+            if self.run.lap > 0 {
+                text_c(
+                    &format!("{} · VUELTA {}", zone.name(), self.run.lap + 1),
+                    cx,
+                    10.0,
+                    8,
+                    c,
+                );
+            } else {
+                text_c(zone.name(), cx, 10.0, 8, c);
+            }
             let len = waves_len(zone);
             let prog = match self.stage {
                 Stage::Intro => 0.0,
@@ -2043,7 +2051,7 @@ impl Game {
             }
             draw_rectangle((x0 + barw - 2.0).floor(), 11.0, 3.0, 6.0, pal(8));
         }
-        let mut ny = 27.0;
+        let mut ny = 27.0 + feared;
         if let Some(f) = self.elite_foe() {
             if let Some(e) = &f.elite {
                 let s = &f.ship;
@@ -2108,7 +2116,8 @@ impl Game {
         }
         // explicación corta de lo nuevo: una clase de nave o una ventaja recién tomada
         // en la entrada de un jefe, abajo va su nombre
-        if let Some((title, sub, life)) = self.tip_now().filter(|_| self.cine < 0.3) {
+        let quiet = self.cine > 0.3 || self.balanza.scene.is_some();
+        if let Some((title, sub, life)) = self.tip_now().filter(|_| !quiet) {
             let a = (life / 0.4).min(1.0);
             let w = txt.width(title, 8).max(txt.width(sub, 8)) + 12.0;
             let h = if sub.is_empty() { 13.0 } else { 22.0 };
@@ -2177,9 +2186,17 @@ impl Game {
             self.draw_card(txt, mats, lx);
         }
         self.draw_duo_hud(atlas, txt, mats, rx);
+        if self.mode == Mode::Play {
+            if !self.paused {
+                self.draw_padlocks(txt, mats);
+            }
+            self.draw_weighing_words(txt, mats);
+        }
 
         if self.mode == Mode::Play && !self.paused {
-            self.draw_ult_button(txt, mats);
+            if self.balanza.scene.is_none() {
+                self.draw_ult_button(txt, mats);
+            }
             self.draw_cut(txt, mats);
         }
         self.draw_lost(txt, mats);
@@ -2210,6 +2227,7 @@ impl Game {
             } else if self.pulse >= 1.0 && !self.paused {
                 let call = self.mate_calls();
                 let r = ur + (t * if call { 14.0 } else { 5.0 }).sin() * if call { 2.0 } else { 1.0 };
+                let lent = self.duo_on() && !self.pulse_stays();
                 let edge = pal(if lent { 10 } else { 18 });
                 draw_poly(uc.x + 0.5, uc.y + 0.5, 24, r, 0.0, Color::new(0.05, 0.1, 0.15, 0.75));
                 draw_poly_lines(uc.x + 0.5, uc.y + 0.5, 24, r, 0.0, 1.0, edge);
@@ -2220,106 +2238,193 @@ impl Game {
                 }
             }
         }
+    }
 
-        if self.paused {
-            draw_rectangle(0.0, 0.0, vw, vh, Color::new(0.02, 0.01, 0.05, 0.55));
-            text_c("PAUSA", cx, (vh * 0.14).round(), 16, pal(19));
-            text_c(
-                if touch { "TOCA II PARA SEGUIR" } else { "P PARA SEGUIR" },
-                cx,
-                (vh * 0.14).round() + 12.0,
-                8,
-                pal(21),
-            );
-            let r = self.sound_rect();
-            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.05, 0.04, 0.1, 0.9));
-            frame(r.x, r.y, r.w, r.h, 1.0, pal(21));
-            draw_speaker(vec2(r.x + 9.0, r.y + 7.0), info.mute, t);
-            text_c(info.mute.name(), cx + 7.0, r.y + 10.0, 8, pal(20));
-            self.draw_lang(txt, mats);
-            if let Some(q) = self.fx_rect() {
-                draw_rectangle(q.x, q.y, q.w, q.h, Color::new(0.05, 0.04, 0.1, 0.9));
-                frame(q.x, q.y, q.w, q.h, 1.0, pal(21));
-                let c = if self.fx.soft {
-                    pal(22)
+    /// La barra del Pulso, qué se puede hacer con él y la placa de tu nave.
+    fn draw_pulse_bar(&self, txt: &Txt, mats: &Mats, lx: f32) {
+        let t = self.time;
+        let blink = (t * 2.5).fract() < 0.65;
+        let touch = self.pad.enabled;
+        let text = |s: &str, x: f32, y: f32, size: u16, c: Color| {
+            gl_use_material(&mats.text_ui);
+            txt.draw(s, x, y, size, c);
+            gl_use_material(&mats.ui);
+        };
+        let bw = 62.0;
+        draw_rectangle(lx, 31.0, bw, 4.0, pal(24));
+        let full = self.pulse >= 1.0;
+        let pc = if full {
+            if blink {
+                pal(19)
+            } else {
+                pal(18)
+            }
+        } else {
+            pal(17)
+        };
+        draw_rectangle(lx, 31.0, (bw * self.pulse.min(1.0)).round(), 4.0, pc);
+        if self.pulse > 1.0 {
+            // segundo pulso guardado
+            draw_rectangle(lx, 31.0, (bw * (self.pulse - 1.0).min(1.0)).round(), 4.0, pal(28));
+        }
+        frame(lx - 1.0, 30.0, bw + 2.0, 6.0, 1.0, pal(23));
+        let lent = self.duo_on() && !self.pulse_stays();
+        let dark = self.run.form == Form::Eclipse;
+        if self.pit_open() {
+            let s = if touch { "TOCA CERRAR" } else { "ESPACIO LO CIERRA" };
+            text(s, lx, 44.0, 8, if blink { WHITE } else { Form::Eclipse.coat() });
+        } else if full && dark && !lent {
+            if blink {
+                let s = if touch {
+                    "PULSO CÓSMICO LISTO"
                 } else {
-                    ramp_color(Ramp::Magenta, 0.8)
+                    "PULSO CÓSMICO · ESPACIO"
                 };
-                draw_icon(
-                    &iconos::NOVA,
-                    vec2(q.x + 9.0, q.y + 7.5),
-                    1.0,
-                    Ramp::Magenta,
-                    if self.fx.soft { 0.4 } else { 1.0 },
-                );
-                text_c(
-                    if self.fx.soft {
-                        "EFECTOS: SUAVES"
+                text(s, lx, 44.0, 8, Form::Eclipse.coat());
+            }
+        } else if full && lent {
+            // entre dos, se va para el otro
+            let who = self.mate_name();
+            if self.mate_calls() {
+                let c = if (t * 7.0).fract() < 0.5 { WHITE } else { pal(10) };
+                text(&format!("¡{who} TE NECESITA!"), lx, 44.0, 8, c);
+            } else if blink {
+                text(&format!("PULSO PARA {who}"), lx, 44.0, 8, pal(18));
+            }
+        } else if full {
+            if blink {
+                text(
+                    if touch {
+                        "PULSO LISTO · 2º DEDO"
                     } else {
-                        "EFECTOS: LOCOS"
+                        "PULSO LISTO · ESPACIO"
                     },
-                    cx + 7.0,
-                    q.y + 10.0,
+                    lx,
+                    44.0,
                     8,
-                    c,
+                    pal(18),
                 );
             }
-            let mut y = r.y + 46.0;
-            if let Some(q) = self.home_rect() {
-                // siempre se puede volver
-                draw_rectangle(q.x, q.y, q.w, q.h, Color::new(0.05, 0.04, 0.1, 0.9));
-                let c = if blink { WHITE } else { pal(18) };
-                frame(q.x, q.y, q.w, q.h, 1.0, c);
-                let s = match (self.run.form, touch) {
-                    (Form::Own, true) => "VOLAR EN ECLIPSE",
-                    (Form::Own, false) => "V: VOLAR EN ECLIPSE",
-                    (_, true) => "VOLVER A TU NAVE",
-                    (_, false) => "V: VOLVER A TU NAVE",
-                };
-                text_c(s, cx, q.y + 10.0, 8, c);
-                y += 18.0;
-            }
-            if !self.run.taken.is_empty() {
-                text_c("TARJETAS · TODA LA PARTIDA", cx, y, 8, pal(28));
-                y += 5.0;
-                y += self.draw_taken(txt, mats, cx, y) + 6.0;
-            }
-            let on: Vec<(usize, &Boost)> = TEMPS
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| self.boosts[*i] > 0.0)
-                .collect();
-            if !on.is_empty() {
-                text_c("VENTAJAS CON TIEMPO", cx, y, 8, pal(10));
-                y += 11.0;
-                for chunk in on.chunks(3) {
-                    let s: Vec<String> = chunk
-                        .iter()
-                        .map(|(i, b)| format!("{} {:.0} S", b.name(), self.boosts[*i].ceil()))
-                        .collect();
-                    text_c(&s.join(" · "), cx, y, 8, pal(20));
-                    y += 9.0;
-                }
-            }
-            // hasta donde empieza el expediente
-            let seed = format!("SEMILLA {:08X}", self.run.seed);
-            y += 6.0;
-            for s in self.ritmo.lines().into_iter().chain([seed]) {
-                if y < vh - 68.0 {
-                    text_c(&s, cx, y, 8, pal(22));
-                    y += 10.0;
-                }
-            }
-            self.draw_pause_boxes(txt, mats);
-            self.draw_duo_pause(txt, mats);
-            if touch {
-                let [(pc, pr), _] = self.touch_buttons();
-                draw_poly(pc.x + 0.5, pc.y + 0.5, 20, pr, 0.0, Color::new(0.05, 0.04, 0.1, 0.9));
-                draw_poly_lines(pc.x + 0.5, pc.y + 0.5, 20, pr, 0.0, 1.0, pal(19));
-                draw_rectangle(pc.x - 2.0, pc.y - 2.0, 1.0, 5.0, pal(20));
-                draw_rectangle(pc.x + 1.0, pc.y - 2.0, 1.0, 5.0, pal(20));
+        } else {
+            text("PULSO · ROZA BALAS", lx, 44.0, 8, pal(22));
+        }
+        self.draw_form_plate(txt, mats, lx, 54.0);
+        if self.run.form != crate::flota::Form::Own {
+            self.draw_debt_pips(lx + self.form_plate_w(txt) + 8.0, 48.0);
+        }
+    }
+
+    /// La pausa: qué llevas, qué te pega, qué te salva y lo que el Corazón ya sabe.
+    fn draw_pause(&self, txt: &Txt, mats: &Mats, info: &Info) {
+        let (vw, vh) = (self.screen.x, self.screen.y);
+        let cx = (vw * 0.5).round();
+        let t = self.time;
+        let blink = (t * 2.5).fract() < 0.65;
+        let touch = self.pad.enabled;
+        let text_c = |s: &str, x: f32, y: f32, size: u16, c: Color| {
+            let w = txt.width(s, size);
+            gl_use_material(&mats.text_ui);
+            txt.draw(s, (x - w * 0.5).round(), y, size, c);
+            gl_use_material(&mats.ui);
+        };
+        draw_rectangle(0.0, 0.0, vw, vh, Color::new(0.02, 0.01, 0.05, 0.68));
+        text_c("PAUSA", cx, (vh * 0.14).round(), 16, pal(19));
+        text_c(
+            if touch { "TOCA II PARA SEGUIR" } else { "P PARA SEGUIR" },
+            cx,
+            (vh * 0.14).round() + 12.0,
+            8,
+            pal(21),
+        );
+        let r = self.sound_rect();
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.05, 0.04, 0.1, 0.9));
+        frame(r.x, r.y, r.w, r.h, 1.0, pal(21));
+        draw_speaker(vec2(r.x + 9.0, r.y + 7.0), info.mute, t);
+        text_c(info.mute.name(), cx + 7.0, r.y + 10.0, 8, pal(20));
+        self.draw_lang(txt, mats);
+        if let Some(q) = self.fx_rect() {
+            draw_rectangle(q.x, q.y, q.w, q.h, Color::new(0.05, 0.04, 0.1, 0.9));
+            frame(q.x, q.y, q.w, q.h, 1.0, pal(21));
+            let c = if self.fx.soft {
+                pal(22)
+            } else {
+                ramp_color(Ramp::Magenta, 0.8)
+            };
+            draw_icon(
+                &iconos::NOVA,
+                vec2(q.x + 9.0, q.y + 7.5),
+                1.0,
+                Ramp::Magenta,
+                if self.fx.soft { 0.4 } else { 1.0 },
+            );
+            text_c(
+                if self.fx.soft {
+                    "EFECTOS: SUAVES"
+                } else {
+                    "EFECTOS: LOCOS"
+                },
+                cx + 7.0,
+                q.y + 10.0,
+                8,
+                c,
+            );
+        }
+        let mut y = r.y + 46.0;
+        if let Some(q) = self.home_rect() {
+            // siempre se puede volver
+            draw_rectangle(q.x, q.y, q.w, q.h, Color::new(0.05, 0.04, 0.1, 0.9));
+            let c = if blink { WHITE } else { pal(18) };
+            frame(q.x, q.y, q.w, q.h, 1.0, c);
+            let s = match (self.run.form, touch) {
+                (Form::Own, true) => "VOLAR EN ECLIPSE",
+                (Form::Own, false) => "V: VOLAR EN ECLIPSE",
+                (_, true) => "VOLVER A TU NAVE",
+                (_, false) => "V: VOLVER A TU NAVE",
+            };
+            text_c(s, cx, q.y + 10.0, 8, c);
+            y += 18.0;
+        }
+        if !self.run.taken.is_empty() {
+            text_c("TARJETAS · TODA LA PARTIDA", cx, y, 8, pal(28));
+            y += 5.0;
+            y += self.draw_taken(txt, mats, cx, y) + 6.0;
+        }
+        let on: Vec<(usize, &Boost)> = TEMPS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.boosts[*i] > 0.0)
+            .collect();
+        if !on.is_empty() && y < vh - 90.0 {
+            text_c("VENTAJAS CON TIEMPO", cx, y, 8, pal(10));
+            y += 11.0;
+            for chunk in on.chunks(3) {
+                let s: Vec<String> = chunk
+                    .iter()
+                    .map(|(i, b)| format!("{} {:.0} S", b.name(), self.boosts[*i].ceil()))
+                    .collect();
+                text_c(&s.join(" · "), cx, y, 8, pal(20));
+                y += 9.0;
             }
         }
+        // hasta donde empieza el expediente
+        let seed = format!("SEMILLA {:08X}", self.run.seed);
+        y += 6.0;
+        for s in self.ritmo.lines().into_iter().chain([seed]) {
+            if y < vh - 68.0 {
+                text_c(&s, cx, y, 8, pal(22));
+                y += 10.0;
+            }
+        }
+        self.draw_pause_boxes(txt, mats);
+        self.draw_duo_pause(txt, mats);
+        if touch {
+            let [(pc, pr), _] = self.touch_buttons();
+            draw_poly(pc.x + 0.5, pc.y + 0.5, 20, pr, 0.0, Color::new(0.05, 0.04, 0.1, 0.9));
+            draw_poly_lines(pc.x + 0.5, pc.y + 0.5, 20, pr, 0.0, 1.0, pal(19));
+            draw_rectangle(pc.x - 2.0, pc.y - 2.0, 1.0, 5.0, pal(20));
+            draw_rectangle(pc.x + 1.0, pc.y - 2.0, 1.0, 5.0, pal(20));
+        }
+        self.draw_lost(txt, mats);
     }
 }
 

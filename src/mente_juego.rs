@@ -49,7 +49,7 @@ impl Game {
     pub fn target(&self) -> f32 {
         self.run
             .mind
-            .target(self.run.time, self.hull, self.hull_max, self.run.depth())
+            .target(self.run.time, self.hull, self.hull_max, self.run.deep())
     }
 
     /// Cuánto hay de cada cosa en pantalla.
@@ -186,9 +186,9 @@ impl Game {
                 let gap = if self.run.zone == Zone::Heart {
                     3.2
                 } else {
-                    (10.5 - 0.9 * self.run.depth()).max(5.0)
+                    (10.5 - 0.9 * self.run.deep()).max(5.0)
                 } * self.run.eyes
-                    * (1.0 - 0.35 * self.run.swagger());
+                    * (1.0 - 0.35 * self.run.push().min(1.0));
                 self.run.mind.read_t = gap * gen_range(0.8, 1.2);
                 self.cast_read();
             }

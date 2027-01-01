@@ -257,6 +257,11 @@ pub struct Power {
 }
 
 impl Power {
+    /// Segundos que lleva afuera.
+    pub fn age(&self) -> f32 {
+        self.t
+    }
+
     pub fn left(&self) -> f32 {
         1.0 - (self.t / self.len).clamp(0.0, 1.0)
     }
@@ -293,25 +298,41 @@ const SQUAD: f32 = 1.45;
 impl Game {
     // ───────────────────────── ganarla y cargarla ─────────────────────────
 
-    /// El poder de quien acabas de vencer.
+    /// Lo que se puede ganar después de un jefe.
     pub fn win_ult(&mut self) {
-        let own = Ult::from_boss(self.run.boss.kind);
-        let first = self.run.ult.is_none();
-        // la puerta a tus otras versiones: la primera vez siempre está; después, cuando el jefe no
-        // deja nada suyo o a veces además de lo suyo
-        let door = self.run.ult != Some(Ult::Army) && (first || own.is_none() || gen_range(0, 3) == 0);
-        if let Some(u) = own {
-            self.earn_ult(u);
+        // lo suyo, o una de las que no son de nadie
+        match Ult::from_boss(self.run.boss.kind) {
+            Some(u) => self.earn_ult(u),
+            None => {
+                let mut common = vec![Ult::Still, Ult::Giant];
+                common.retain(|u| !self.spoils.contains(u));
+                let fresh: Vec<Ult> = common
+                    .iter()
+                    .copied()
+                    .filter(|u| self.run.owned(*u).is_none())
+                    .collect();
+                let v = if fresh.is_empty() { common } else { fresh };
+                if !v.is_empty() {
+                    self.earn_ult(v[gen_range(0, v.len())]);
+                }
+            }
+        }
+        // siempre hay un camino: el poder que te falta contra alguno de los que guardan un sello
+        let need: Vec<Ult> = self
+            .seals_left()
+            .into_iter()
+            .filter_map(|s| s.fear())
+            .filter(|u| self.run.owned(*u).is_none() && !self.spoils.contains(u))
+            .collect();
+        // la puerta a tus otras versiones está siempre, hasta que la abras
+        let door = self.run.owned(Ult::Army).is_none();
+        if !need.is_empty() && self.spoils.len() + (door as usize) < 3 {
+            self.earn_ult(need[gen_range(0, need.len())]);
         }
         if door {
+            // no se queda afuera aunque traigas varias ganadas
+            self.spoils.truncate(2);
             self.earn_ult(Ult::Army);
-        }
-        if own.is_none() {
-            let mut common = vec![Ult::Still, Ult::Giant];
-            common.retain(|u| Some(*u) != self.run.ult && !self.spoils.contains(u));
-            if !common.is_empty() {
-                self.earn_ult(common[gen_range(0, common.len())]);
-            }
         }
     }
 
@@ -321,39 +342,36 @@ impl Game {
         }
     }
 
-    /// Las que se pueden elegir ahora: las que ganaste, y la tuya un nivel más fuerte.
+    /// Las que se pueden elegir ahora: las que ganaste, y las tuyas un nivel más fuertes.
     pub fn power_offers(&self) -> Vec<(Ult, u8)> {
-        let mut v: Vec<(Ult, u8)> = self
-            .spoils
-            .iter()
-            .filter(|u| Some(**u) != self.run.ult)
-            .map(|u| (*u, 1))
-            .collect();
-        v.truncate(2);
-        if let Some(u) = self.run.ult {
-            v.push((u, (self.run.ult_lv + 1).min(TOP)));
-        }
-        v
+        crate::poderes::table(&self.spoils, &self.run)
     }
 
     pub fn take_power(&mut self, i: usize) -> bool {
         let Some((u, lv)) = self.power_offers().get(i).copied() else {
             return false;
         };
-        if self.run.ult.is_none() {
-            self.tip = Some((
-                u.name().to_string(),
-                if self.pad.enabled {
+        let touch = self.pad.enabled;
+        match self.run.powers.len() {
+            0 => {
+                let s = if touch {
                     "TOCA SU ICONO, ABAJO A LA DERECHA"
                 } else {
                     "SUÉLTALA CON LA TECLA E"
-                }
-                .to_string(),
-                9.0,
-            ));
+                };
+                self.tip = Some((u.name().to_string(), s.to_string(), 9.0));
+            }
+            1 if self.run.owned(u).is_none() => {
+                let s = if touch {
+                    "CÁMBIALOS CON EL BOTÓN CHICO DE AL LADO"
+                } else {
+                    "CÁMBIALOS CON LA TECLA C"
+                };
+                self.tip = Some(("YA TIENES DOS PODERES".to_string(), s.to_string(), 9.0));
+            }
+            _ => {}
         }
-        self.run.ult = Some(u);
-        self.run.ult_lv = lv;
+        self.run.keep_power(u, lv);
         // una recién ganada llega lista, para probarla
         self.run.ult_charge = 1.0;
         self.spoils.clear();
@@ -365,7 +383,7 @@ impl Game {
             return;
         }
         let was = self.run.ult_charge;
-        self.run.ult_charge = (was + k).min(1.0);
+        self.run.ult_charge = (was + k / self.run.strain()).min(1.0);
         if was < 1.0 && self.run.ult_charge >= 1.0 {
             self.snd(Sfx::PulseReady);
             let p = self.player + vec2(0.0, -16.0);
@@ -386,6 +404,7 @@ impl Game {
             && self.power.is_none()
             && self.alive
             && !self.titan_hush()
+            && !self.debut()
             && !self.fenix.rising()
             && self.nest.zoom.is_none()
             && self.cut <= 0.0
@@ -418,8 +437,7 @@ impl Game {
     pub fn debug_ult(&mut self, keep: bool) {
         if !keep || self.run.ult.is_none() {
             let i = ULTS.iter().position(|u| Some(*u) == self.run.ult).map_or(0, |i| i + 1);
-            self.run.ult = Some(ULTS[i % ULTS.len()]);
-            self.run.ult_lv = 1;
+            self.run.keep_power(ULTS[i % ULTS.len()], 1);
         }
         self.power = None;
         self.run.ult_charge = 1.0;
@@ -429,8 +447,7 @@ impl Game {
     pub fn debug_powers(&mut self) {
         let i = ULTS.iter().position(|u| Some(*u) == self.run.ult).map_or(0, |i| i + 1);
         let at = |k: usize| ULTS[(i + k) % ULTS.len()];
-        self.run.ult = Some(at(2));
-        self.run.ult_lv = 2;
+        self.run.keep_power(at(2), 2);
         self.spoils = vec![at(0), at(1)];
         self.mid_pick = false;
         self.offer_upgrade();
@@ -447,11 +464,23 @@ impl Game {
             return;
         }
         let Some(u) = self.run.ult else { return };
-        let b = self.bounds;
-        let p = self.player;
-        let lv = self.run.ult_lv.max(1) as f32;
         self.run.ult_charge = 0.0;
         self.run.file.ults += 1;
+        self.run.tire(u);
+        if self.run.strain() > 1.7 && self.run.powers.len() > 1 && !std::mem::replace(&mut self.run.told_worn, true) {
+            self.tip = Some((
+                "ESTE PODER YA SE CANSÓ".into(),
+                "REPETIRLO CUESTA MÁS: MIENTRAS USAS OTRO, DESCANSA".into(),
+                7.0,
+            ));
+        }
+        self.release(u, self.run.ult_lv.max(1) as f32);
+    }
+
+    /// Sale un poder, tuyo o prestado.
+    pub fn release(&mut self, u: Ult, lv: f32) {
+        let b = self.bounds;
+        let p = self.player;
         self.burst = 0.0;
         let len = u.len() + 0.6 * (lv - 1.0);
         let data = match u {
@@ -1239,7 +1268,9 @@ impl Game {
             return;
         }
         let foe = self.cut_foe.is_some();
-        let Some(u) = self.cut_foe.or(self.run.ult) else {
+        // la que está saliendo, aunque no sea la que traes puesta
+        let mine = self.power.as_ref().map(|w| w.ult).or(self.run.ult);
+        let Some(u) = self.cut_foe.or(mine) else {
             return;
         };
         let big = &mats.beasts;
@@ -1319,7 +1350,7 @@ impl Game {
             if foe {
                 "TU DEFINITIVA, EN SUS MANOS"
             } else {
-                "HABILIDAD DEFINITIVA"
+                self.cut_tag.unwrap_or("HABILIDAD DEFINITIVA")
             },
             ny - 14.0,
             8,
@@ -1390,6 +1421,10 @@ impl Game {
             u.ramp(),
             if ready || self.power.is_some() { 1.0 } else { 0.42 },
         );
+        if let Some(o) = self.run.owned(u).filter(|o| o.worn > 0.2 && self.power.is_none()) {
+            self.draw_worn(o.worn, c + vec2(1.0, 6.0));
+        }
+        self.draw_swap_button(txt, mats);
         if self.army_ready() {
             // otra vez el botón, y eliges nave de una vez
             gl_use_material(&mats.text_ui);
@@ -1430,7 +1465,7 @@ impl Game {
             if first {
                 "EL PODER DE QUIEN VENCISTE AHORA ES TUYO"
             } else {
-                "CAMBIA DE PODER O REFUERZA EL TUYO"
+                "SUMA UNO NUEVO O REFUERZA LOS TUYOS: TODOS SE QUEDAN"
             },
             cx,
             top - 6.0,
@@ -1441,7 +1476,7 @@ impl Game {
             let k = ((self.pick_t - i as f32 * 0.09) / 0.32).clamp(0.0, 1.0);
             let back = 1.0 + 0.9 * (k - 1.0).powi(3) + (k - 1.0).powi(2);
             let c = ramp_color(u.ramp(), 0.7);
-            let mine = self.run.ult == Some(*u);
+            let mine = self.run.owned(*u).is_some();
             let mid = (r.x + r.w * 0.5).round();
             let hover = !touch && r.contains(self.mouse) && k >= 1.0;
             let w = (r.w * back.clamp(0.04, 1.06)).round();
@@ -1454,7 +1489,10 @@ impl Game {
                 frame(x0, y0, w, r.h, 1.0, c);
                 continue;
             }
-            let show = Rect::new(r.x + 1.0, y0 + 13.0, r.w - 2.0, 62.0);
+            // (angosta: la viñeta cede lugar a los renglones)
+            let thin = r.w < 110.0;
+            let tall = if thin { 50.0 } else { 62.0 };
+            let show = Rect::new(r.x + 1.0, y0 + 13.0, r.w - 2.0, tall);
             draw_rectangle(
                 show.x,
                 show.y,
@@ -1466,20 +1504,30 @@ impl Game {
             draw_rectangle(show.x, show.y + show.h, show.w, 1.0, alpha(c, 0.6));
             frame(x0, y0, w, r.h, if hover { 2.0 } else { 1.0 }, c);
             text_c(
-                if mine { "LA TUYA, MÁS FUERTE" } else { "PODER NUEVO" },
+                match (mine, thin) {
+                    (true, false) => "YA ES TUYO: MÁS FUERTE",
+                    (true, true) => "MÁS FUERTE",
+                    _ => "PODER NUEVO",
+                },
                 mid,
                 y0 + 10.0,
                 8,
                 c,
             );
             draw_icon(u.icon(), vec2(r.x + 9.0, y0 + 20.0), 1.0, u.ramp(), 1.0);
-            let mut y = y0 + 87.0;
+            let mut y = show.y + show.h + 12.0;
             for l in wrap(txt, u.name(), r.w - 8.0) {
                 text_c(&l, mid, y, 8, c);
                 y += 9.0;
             }
             y += 3.0;
-            for l in u.desc() {
+            let desc = if thin {
+                let whole = settled(u.desc().map(|d| tr(d).to_string()).join(" "));
+                wrap(txt, &whole, r.w - 6.0)
+            } else {
+                u.desc().map(|d| d.to_string()).to_vec()
+            };
+            for l in &desc {
                 text_c(l, mid, y, 8, pal(20));
                 y += 9.0;
             }
@@ -1498,8 +1546,10 @@ impl Game {
                 draw_rectangle(mid - 14.0 + 6.0 * q as f32, y, 4.0, 3.0, col);
             }
             text_c(
-                &if mine && self.run.ult_lv >= TOP {
+                &if self.run.owned(*u).is_some_and(|o| o.lv >= TOP) {
                     "AL MÁXIMO".to_string()
+                } else if mine && thin {
+                    format!("NIVEL {lv}")
                 } else if mine {
                     format!("NIVEL {lv} · +30% FUERZA")
                 } else {

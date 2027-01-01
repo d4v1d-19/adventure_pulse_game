@@ -6,7 +6,7 @@
 //! más difícil. Cada escenario tiene cinco eventos propios, una élite que guarda una tarjeta
 //! y anomalías que pueden caer en cualquiera (mercader, portal, dado, S.O.S....).
 
-use crate::forja::{plan, BossPlan};
+use crate::forja::BossPlan;
 use crate::gfx::*;
 use crate::mundo::world;
 use macroquad::prelude::*;
@@ -48,11 +48,21 @@ pub const ZONES: [Zone; 8] = [
 /// Los que tienen jefe de cuerpo propio: los demás jefes conocidos salen de aquí.
 pub const OLD: [Zone; 5] = [Zone::Rust, Zone::Coral, Zone::Station, Zone::Crystal, Zone::Corona];
 
-/// Escenarios que se cruzan antes del Corazón: como poco y como mucho. Hay más de los que caben
-/// en una vuelta, así que cada partida visita unos distintos, y cuántos exactamente depende de
-/// qué tan rápido se llene tu expediente.
-pub const SHORT: usize = 7;
-pub const LONG: usize = 9;
+/// Escenarios que se cruzan antes del Corazón. En la primera vuelta, todos: nadie llega al final
+/// sin haberle visto la cara a cada jefe. El orden lo pones tú.
+pub const SHORT: usize = 11;
+pub const LONG: usize = 11;
+/// Después del primer Corazón el viaje es más corto: ya te conoce de antes.
+pub const SHORT_AGAIN: usize = 5;
+pub const LONG_AGAIN: usize = 6;
+
+pub fn span(lap: u32) -> (usize, usize) {
+    if lap == 0 {
+        (SHORT, LONG)
+    } else {
+        (SHORT_AGAIN, LONG_AGAIN)
+    }
+}
 
 impl Zone {
     /// Número de terreno en el shader.
@@ -615,7 +625,7 @@ impl Modifier {
         }
     }
 
-    fn random() -> Modifier {
+    pub fn random() -> Modifier {
         MODIFIERS[gen_range(0, MODIFIERS.len())]
     }
 
@@ -639,82 +649,33 @@ pub struct Route {
 }
 
 /// Cuántos escenarios hay que vencer en la vuelta para que se abran los lugares raros. Primero
-/// la estrella que se muere y después lo que queda cuando una estrella se muere.
-const UNLOCK: [(Zone, usize); 2] = [(Zone::Nova, 3), (Zone::Hole, 5)];
-
-/// Cuántos escenarios necesita ver el Corazón para inventar uno a tu medida.
-pub const WILD_AT: usize = 4;
-
-/// El próximo lugar que se va a abrir y cuántos escenarios faltan.
-pub fn locked(visited: &[Zone]) -> Option<(Zone, usize)> {
-    UNLOCK
-        .into_iter()
-        .find(|(_, n)| visited.len() < *n)
-        .map(|(z, n)| (z, n - visited.len()))
-        .filter(|_| visited.len() < 3)
+/// la estrella que se muere y después lo que queda cuando una estrella se muere. En las vueltas que
+/// siguen ya sabes llegar, pero nunca son lo primero.
+pub fn unlock(lap: u32) -> [(Zone, usize); 2] {
+    if lap == 0 {
+        [(Zone::Nova, 4), (Zone::Hole, 7)]
+    } else {
+        [(Zone::Nova, 1), (Zone::Hole, 2)]
+    }
 }
 
-/// Hasta tres rutas a escenarios que aún no visitaste en esta vuelta (con modificadores
-/// distintos). La supernova y el agujero negro nunca salen de primeros: se abren más adelante y
-/// entonces siguen en la mesa mientras no hayas ido. Con `open` (el expediente completo) ya no
-/// queda más que una: el Corazón.
-pub fn routes(visited: &[Zone], total: u32, slam: bool, open: bool) -> Vec<Route> {
-    let mut left: Vec<Zone> = ZONES.iter().copied().filter(|z| !visited.contains(z)).collect();
-    if left.is_empty() || open || visited.len() >= LONG {
-        return vec![Route {
-            zone: Zone::Heart,
-            modi: Modifier::Fury,
-            boss: plan(Zone::Heart, total, false),
-        }];
+/// Cuántos escenarios necesita ver el Corazón para inventar uno a tu medida.
+pub fn wild_at(lap: u32) -> usize {
+    if lap == 0 {
+        5
+    } else {
+        2
     }
-    let rare: Vec<Zone> = UNLOCK
+}
+
+/// El próximo lugar que se va a abrir y cuántos escenarios faltan.
+pub fn locked(visited: &[Zone], lap: u32) -> Option<(Zone, usize)> {
+    let n = visited.len();
+    unlock(lap)
         .into_iter()
-        .filter(|(z, n)| visited.len() >= *n && !visited.contains(z))
-        .map(|(z, _)| z)
-        .collect();
-    let room = if rare.len() > 1 { 1 } else { 2 };
-    let mut out = Vec::new();
-    while out.len() < room && !left.is_empty() {
-        let z = left.remove(gen_range(0, left.len()));
-        let mut modi = Modifier::random();
-        while out.iter().any(|r: &Route| r.modi == modi) {
-            modi = Modifier::random();
-        }
-        out.push(Route {
-            zone: z,
-            modi,
-            boss: plan(z, total, slam),
-        });
-    }
-    // desde el quinto, una de las rutas lleva al mundo que inventó el Corazón
-    if visited.len() >= WILD_AT && !visited.contains(&Zone::Wild) {
-        let mut modi = [Modifier::Loot, Modifier::Hunt, Modifier::Tempest];
-        modi.rotate_left(gen_range(0, 3));
-        let modi = modi.into_iter().find(|m| *m != out[0].modi).unwrap_or(Modifier::Loot);
-        let r = Route {
-            zone: Zone::Wild,
-            modi,
-            boss: plan(Zone::Wild, total, false),
-        };
-        if out.len() >= room {
-            out[room - 1] = r;
-        } else {
-            out.push(r);
-        }
-    }
-    let flip = gen_range(0, 2);
-    for (i, z) in rare.into_iter().enumerate() {
-        out.push(Route {
-            zone: z,
-            modi: if (i + flip) % 2 == 0 {
-                Modifier::Loot
-            } else {
-                Modifier::Fury
-            },
-            boss: plan(z, total, false),
-        });
-    }
-    out
+        .find(|(_, k)| n < *k)
+        .map(|(z, k)| (z, k - n))
+        .filter(|_| n < 3)
 }
 
 /// Calendario de un escenario: (segundo, evento). `must` es un acontecimiento obligado

@@ -18,6 +18,7 @@ use crate::naves::*;
 use crate::patron::*;
 use crate::pulsar::{Husk, Pulsar};
 use crate::sonido::Sfx;
+use crate::ultimos::Last;
 use crate::zonas::*;
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
@@ -38,6 +39,8 @@ pub enum BossKind {
     Maw,
     /// El de cada planeta nuevo: la hidra, el dragón de faroles y Gea.
     Titan(Zone),
+    /// Los de siempre, en su versión definitiva. Solo después del Corazón.
+    Last(Last),
 }
 
 /// Qué jefe espera al final de una ruta. Se decide al ofrecerla.
@@ -122,9 +125,28 @@ fn hammer() -> BossPlan {
     }
 }
 
-/// Decide el jefe de una ruta. `n` es cuántos escenarios llevas en total y `slam` si toca que
-/// salga el que gira el mundo.
-pub fn plan(zone: Zone, n: u32, slam: bool) -> BossPlan {
+/// El segundo jefe de un escenario: el que gira el mundo, o el que se arma con lo que dejaste.
+pub fn encore(slam: bool) -> BossPlan {
+    if slam {
+        hammer()
+    } else {
+        BossPlan {
+            kind: BossKind::Forged(false),
+            name: forged_name(),
+        }
+    }
+}
+
+/// Decide el jefe de una ruta: siempre el del lugar. `n` es cuántos escenarios llevas en total y
+/// `slam` (solo en pruebas) pide al que gira el mundo. Desde la segunda vuelta, tres de los de
+/// siempre vuelven definitivos.
+pub fn plan(zone: Zone, n: u32, slam: bool, lap: u32) -> BossPlan {
+    if let Some(l) = Last::at(zone).filter(|_| lap > 0) {
+        return BossPlan {
+            kind: BossKind::Last(l),
+            name: l.name(),
+        };
+    }
     if zone == Zone::Hole {
         return BossPlan {
             kind: BossKind::Maw,
@@ -179,22 +201,7 @@ pub fn plan(zone: Zone, n: u32, slam: bool) -> BossPlan {
             name: zone.boss_name(),
         };
     }
-    let x = gen_range(0.0, 1.0);
-    if x < 0.42 {
-        return BossPlan {
-            kind: BossKind::Forged(false),
-            name: forged_name(),
-        };
-    }
-    if n >= 1 && x < 0.62 {
-        let others: Vec<Zone> = OLD.iter().copied().filter(|z| *z != zone).collect();
-        let o = any(&others);
-        return BossPlan {
-            kind: BossKind::Fused(zone, o),
-            name: crate::mundo::chimera_name(zone, o),
-        };
-    }
-    // las mutaciones suaves salen desde el principio; las duras, después
+    // el del lugar, cada vez con otra maña: las suaves salen desde el principio; las duras, después
     let soft = [Mutation::Double, Mutation::Volatile, Mutation::Giant];
     let hard = [
         Mutation::Double,
@@ -493,6 +500,7 @@ impl Game {
                 self.boss = Some(Box::new(Maw::new(b * 0.5, k * steady)));
             }
             BossKind::Titan(z) => self.raise_titan(z, k),
+            BossKind::Last(l) => self.raise_last(l, k),
             BossKind::Forged(h) => {
                 self.forge.hammer = h;
                 self.forge.slam_t = 7.0;
@@ -1002,9 +1010,13 @@ mod tests {
     #[test]
     fn hay_jefes_de_sobra() {
         macroquad::rand::srand(8);
+        // el del lugar con sus mañas, y los dos que llegan después de él
         let names: std::collections::HashSet<_> = (0..300)
-            .map(|i| plan(OLD[i % 5], i as u32 / 5, i % 9 == 0).name)
+            .map(|i| match i % 3 {
+                0 => encore(i % 2 == 0).name,
+                _ => plan(OLD[i % 5], i as u32 / 5, false, 0).name,
+            })
             .collect();
-        assert!(names.len() > 120, "{} jefes distintos", names.len());
+        assert!(names.len() > 80, "{} jefes distintos", names.len());
     }
 }

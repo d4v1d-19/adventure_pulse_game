@@ -12,8 +12,9 @@
 //!
 //! El expediente tiene ocho páginas y cada una se llena con algo medido en esta partida (hacia
 //! dónde esquivas, tu rincón, con qué pegas...). Página cerrada: desde ahí, algunas naves ya
-//! nacen sabiéndolo. Con las ocho, el Corazón se abre. Nunca antes del séptimo escenario ni
-//! después del noveno.
+//! nacen sabiéndolo. Con las ocho y todos los sellos rotos, el Corazón se abre. En la primera
+//! vuelta eso es después de los once lugares: las páginas se reparten por el camino y, si se va
+//! quedando atrás porque no te dejas leer, aprieta (`press`).
 
 use crate::acontecimientos::Affix;
 use crate::armas::Tool;
@@ -136,10 +137,17 @@ pub struct Expediente {
     pub ambush: f32,
     /// Segundos para poder volver a sonar como metal.
     clang: f32,
+    /// Cuánto aprieta (0..1): va atrasado porque no te dejas leer, y sube la dificultad para
+    /// sacarte el dato por las malas.
+    pub press: f32,
+    pressed: bool,
     /// Lo que ya se explicó en esta partida.
     told: [bool; 3],
     turn: usize,
     last: Option<Page>,
+    /// De qué vuelta es. Desde la segunda se vuelve a llenar, pero lo que sus naves ya aprendieron
+    /// no se les olvida.
+    lap: u32,
 }
 
 impl Default for Expediente {
@@ -160,21 +168,36 @@ impl Default for Expediente {
             seal: None,
             ambush: 0.0,
             clang: 0.0,
+            press: 0.0,
+            pressed: false,
             told: [false; 3],
+            lap: 0,
             turn: 0,
             last: None,
         }
     }
 }
 
+/// Qué tan atrás del camino tiene que ir el expediente para que empiece a apretar, y con cuánto
+/// más aprieta a fondo (en fracción del expediente).
+const LATE: f32 = 0.04;
+const FAR: f32 = 0.16;
+/// Lo que le saca por segundo a la página más vacía cuando aprieta a fondo.
+const FEED: f32 = 0.013;
+
 /// Cuántas páginas puede tener cerradas, como mucho, después de `u` escenarios (con decimales).
-pub fn allowed(u: f32) -> usize {
-    ((u * PAGES as f32 / SHORT as f32 + 0.001) as usize).min(PAGES)
+pub fn allowed(u: f32, short: usize) -> usize {
+    ((u * PAGES as f32 / short as f32 + 0.001) as usize).min(PAGES)
 }
 
-/// Y cuántas tiene seguro, aunque no le hayas dado casi nada.
-pub fn granted(u: f32) -> usize {
-    ((u * PAGES as f32 / LONG as f32 + 0.001) as usize).min(PAGES)
+/// Y cuántas tiene seguro, aunque no le hayas dado casi nada: por el camino va dos atrás (antes de
+/// regalarse nada, aprieta: `press`), y al final del viaje, todas.
+pub fn granted(u: f32, long: usize) -> usize {
+    if u + 0.001 >= long as f32 {
+        PAGES
+    } else {
+        allowed(u, long).saturating_sub(2)
+    }
 }
 
 impl Expediente {
@@ -184,6 +207,25 @@ impl Expediente {
 
     pub fn has(&self, p: Page) -> bool {
         self.done.contains(&p)
+    }
+
+    /// Lo sabe, de ahora o de una vuelta anterior.
+    pub fn knows(&self, p: Page) -> bool {
+        self.lap > 0 || self.has(p)
+    }
+
+    /// Uno nuevo para la vuelta `lap`. Las cuentas de toda la partida siguen.
+    pub fn again(&self, lap: u32) -> Expediente {
+        Expediente {
+            sent: self.sent,
+            blind: self.blind,
+            pulses: self.pulses,
+            held: self.held,
+            ults: self.ults,
+            told: self.told,
+            lap,
+            ..Default::default()
+        }
     }
 
     /// Avance del expediente entero (0..1).
@@ -232,8 +274,9 @@ impl Expediente {
             .filter(|p| !self.has(*p))
             .max_by(|a, b| self.fill[*a as usize].total_cmp(&self.fill[*b as usize]))?;
         let n = self.done.len();
-        let ripe = self.fill[best as usize] >= 1.0 && n < allowed(u);
-        (ripe || n < granted(u)).then_some(best)
+        let (short, long) = span(self.lap);
+        let ripe = self.fill[best as usize] >= 1.0 && n < allowed(u, short);
+        (ripe || n < granted(u, long)).then_some(best)
     }
 
     fn close(&mut self, p: Page) {
@@ -428,6 +471,16 @@ pub fn adapt(s: &mut Ship, l: Lesson, tough: f32) {
     s.max_count = s.max_count.max(s.stats.count as usize);
 }
 
+/// Para pruebas: PULSO_LEE=0.3 hace de alguien que casi no se deja leer.
+fn slow() -> f32 {
+    if DEBUG {
+        if let Some(k) = std::env::var("PULSO_LEE").ok().and_then(|v| v.parse().ok()) {
+            return k;
+        }
+    }
+    1.0
+}
+
 impl Run {
     /// Cuántos escenarios llevas, con decimales: el que estás jugando cuenta según avanza.
     fn voyage(&self, frac: f32) -> f32 {
@@ -442,15 +495,16 @@ impl Run {
         let flown: f32 = m.grid.iter().sum();
         let hurt = self.weak.total() as f32;
         [
-            dodges / 95.0,
-            flown / 720.0,
-            self.ships as f32 / 330.0,
-            hurt / 14.0 + self.time / 1500.0,
-            f.pulses as f32 / 16.0 + f.held / 260.0,
-            f.ults as f32 / 14.0 + self.ult_lv as f32 / 9.0,
-            self.taken.len() as f32 / 22.0,
-            m.samples as f32 / 9000.0 + m.reading() * 0.35,
+            dodges / 200.0,
+            flown / 1500.0,
+            self.ships as f32 / 700.0,
+            hurt / 28.0 + self.time / 3200.0,
+            f.pulses as f32 / 34.0 + f.held / 560.0,
+            f.ults as f32 / 20.0 + self.ult_lv as f32 / 13.0,
+            self.taken.len() as f32 / 30.0,
+            m.samples as f32 / 18000.0 + m.reading() * 0.35,
         ]
+        .map(|x| x * slow())
     }
 
     /// El dato de una página, con sus números.
@@ -486,8 +540,9 @@ impl Run {
                 }
             }
             Page::Power => self.ult.map_or("NINGUNA".into(), |u| u.name().into()),
+            Page::Deck if self.taken.len() == 1 => "1 TARJETA".into(),
             Page::Deck => format!("{} TARJETAS", self.taken.len()),
-            Page::Reflex => format!("TE LEO UN {:.0}%", self.mind.reading() * 100.0),
+            Page::Reflex => format!("ADIVINO UN {:.0}%", self.mind.reading() * 100.0),
         }
     }
 
@@ -514,7 +569,7 @@ impl Run {
 
     /// Con qué nacen algunas naves, según las páginas que ya cerró.
     pub fn inborn(&self) -> Option<Lesson> {
-        let v: Vec<Page> = self.file.done.iter().copied().filter(|p| SCANS.contains(p)).collect();
+        let v: Vec<Page> = SCANS.into_iter().filter(|p| self.file.knows(*p)).collect();
         if v.is_empty() || gen_range(0.0, 1.0) > 0.10 + 0.07 * v.len() as f32 {
             return None;
         }
@@ -560,10 +615,11 @@ impl Game {
         let mut lost = Vec::new();
         let mut lobs = Vec::new();
         let mut fans = Vec::new();
-        let every = (5.4 - 0.32 * self.run.depth()).max(3.4) / (1.0 + 0.3 * self.run.swagger());
+        let every = (5.4 - 0.32 * self.run.deep()).max(3.4) / (1.0 + 0.3 * self.run.push());
         let calm = self.run.visited.len() <= 1 && self.run.lap == 0;
         let quiet = !self.alive || self.events.iter().any(|e| e.kind == Ev::Vista);
         let mind = &self.run.mind;
+        let hurry = 1.0 + 2.0 * self.run.file.press;
         let ahead = Vec2::from_angle(self.aim);
         let across = vec2(-ahead.y, ahead.x);
         let exposed = self.forge.open;
@@ -636,7 +692,7 @@ impl Game {
             // te está mirando
             f.study.t += dt;
             f.study.check -= dt;
-            f.study.k += 0.035 * dt;
+            f.study.k += 0.035 * hurry * dt;
             let far = p.x > b.x + 4.0 || p.x < -4.0 || p.y < -10.0 || p.y > b.y + 10.0;
             if quiet || far {
                 f.study.page = None;
@@ -758,9 +814,10 @@ impl Game {
             return;
         }
         self.run.file.wait = 0.7;
-        let deep = self.run.depth();
+        let deep = self.run.deep();
         let busy = self.foes.iter().filter(|f| f.study.page.is_some()).count();
-        if busy >= if deep >= 3.0 { 2 } else { 1 } || self.nest.busy() {
+        let press = self.run.file.press;
+        if busy >= if deep >= 3.0 { 2 } else { 1 } + (press > 0.5) as usize || self.nest.busy() {
             return;
         }
         let (b, p) = (self.bounds, self.player);
@@ -789,7 +846,7 @@ impl Game {
         }
         let i = c[gen_range(0, c.len())];
         let page = self.run.file.next_scan();
-        self.run.file.wait = (13.0 - 0.8 * deep).max(8.0) * gen_range(0.8, 1.25);
+        self.run.file.wait = (13.0 - 0.8 * deep).max(8.0) * gen_range(0.8, 1.25) / (1.0 + press);
         let ghost = self.run.mind.foresee(CHECK).unwrap_or(p);
         let f = &mut self.foes[i];
         f.study.page = Some(page);
@@ -878,6 +935,7 @@ impl Game {
         self.run.file.look = 0.5;
         let known = self.run.known();
         let u = self.run.voyage(self.stage_part());
+        self.update_press(u);
         let Some(p) = self.run.file.review(known, u) else {
             return;
         };
@@ -891,6 +949,53 @@ impl Game {
         self.snd(Sfx::Slam);
         self.shake = self.shake.max(2.0);
         self.note(&format!("pagina {p:?} {:.2?}", self.run.file.fill));
+    }
+
+    /// Si a estas alturas del viaje sabe menos de lo que debería, aprieta: todo se pone más difícil
+    /// y, a cambio, la página que menos tiene se le va llenando sola. Cuando te alcanza, afloja.
+    fn update_press(&mut self, u: f32) {
+        let (_, long) = span(self.run.lap);
+        let due = (u / long as f32).min(1.0);
+        let lag = due - self.run.file.share();
+        let fighting = matches!(self.stage, Stage::Waves | Stage::Boss) && !self.rift.on();
+        // nadie se presenta con él gritando encima
+        let loud = fighting && !self.staging() && !self.debut() && !self.titan_hush();
+        let f = &mut self.run.file;
+        if fighting {
+            // el primer escenario es para conocerse: ahí todavía no hay a quién alcanzar
+            let goal = if u < 1.0 {
+                0.0
+            } else {
+                ((lag - LATE) / FAR).clamp(0.0, 1.0)
+            };
+            f.press += (goal - f.press) * 0.07;
+            if f.press > 0.02 {
+                let open = ALL_PAGES
+                    .into_iter()
+                    .filter(|p| !f.done.contains(p))
+                    .min_by(|a, b| f.fill[*a as usize].total_cmp(&f.fill[*b as usize]));
+                if let Some(p) = open {
+                    f.data[p as usize] += 0.5 * FEED * f.press;
+                }
+            }
+        }
+        if !f.pressed && f.press > 0.25 && loud {
+            f.pressed = true;
+            self.run.mind.say("NO TE DEJAS LEER. ENTONCES APRIETO.");
+            self.banner("EL CORAZÓN APRIETA", "TE VA A LEER POR LAS MALAS", Ramp::Red);
+            self.snd(Sfx::Warning);
+            self.shake = self.shake.max(3.0);
+            self.note(&format!("aprieta: lee {:.2} debe {due:.2}", self.run.file.share()));
+        } else if f.pressed && f.press < 0.05 && loud {
+            f.pressed = false;
+            self.run.mind.say("YA TE ALCANCÉ. AFLOJO.");
+            self.note("afloja");
+        }
+    }
+
+    /// ¿Está apretando? (para el marcador)
+    pub fn pressing(&self) -> bool {
+        self.run.file.pressed
     }
 
     /// Qué parte del escenario va (0..1).
@@ -916,7 +1021,7 @@ impl Game {
     pub fn note_pulse(&mut self) {
         self.run.file.pulses += 1;
         self.run.file.held += self.run.mind.full_t.min(60.0);
-        if self.run.file.has(Page::Pulse) && self.run.file.ambush <= 0.0 && gen_range(0, 2) == 0 {
+        if self.run.file.knows(Page::Pulse) && self.run.file.ambush <= 0.0 && gen_range(0, 2) == 0 {
             self.run.file.ambush = 2.2;
         }
     }
@@ -1144,8 +1249,12 @@ impl Game {
     /// La tira del expediente en la pantalla de rutas.
     pub fn draw_file_strip(&self, txt: &Txt, mats: &Mats, cx: f32, y: f32, w: f32) {
         let f = &self.run.file;
-        let cell = (w / PAGES as f32).floor();
-        let x0 = (cx - cell * PAGES as f32 * 0.5).round();
+        let seals = crate::sellos::seals(self.run.lap);
+        let (pitch, sw) = crate::sellos::seal_pitch(seals.len());
+        let side = pitch * seals.len() as f32;
+        let gap = 14.0;
+        let cell = ((w - side - gap) / PAGES as f32).floor();
+        let x0 = (cx - (cell * PAGES as f32 + gap + side) * 0.5).round();
         for (i, p) in ALL_PAGES.into_iter().enumerate() {
             let x = x0 + i as f32 * cell;
             let done = f.has(p);
@@ -1169,14 +1278,38 @@ impl Game {
                 if done { 1.0 } else { 0.45 },
             );
         }
-        let s = if f.full() {
-            "EXPEDIENTE COMPLETO: YA TE CONOCE".to_string()
+        // los sellos, del otro lado
+        let sx = x0 + cell * PAGES as f32 + gap;
+        let shake = if self.run.seal_t < 20.0 {
+            (1.0 - self.pick_t / 1.1).max(0.0)
         } else {
-            format!("EXPEDIENTE {:.0}% · CON 100% SE ABRE EL CORAZÓN", f.share() * 100.0)
+            0.0
         };
+        for (i, s) in seals.iter().enumerate() {
+            let mut at = vec2(sx + pitch * i as f32, y);
+            if self.run.seals.last() == Some(s) && shake > 0.0 {
+                // el que acabas de romper todavía tiembla
+                at += (rand_dir() * 2.5 * shake).round();
+            }
+            self.draw_seal(*s, at, sw);
+        }
+        let (a, b) = (f.full(), self.run.seals.len());
+        let file = if a {
+            "EXPEDIENTE COMPLETO".to_string()
+        } else {
+            format!("EXPEDIENTE {:.0}%", f.share() * 100.0)
+        };
+        let mine = format!("SELLOS {b}/{}", seals.len());
         gl_use_material(&mats.text_ui);
-        let c = if f.full() { pal(8) } else { pal(21) };
-        txt.draw(&s, (cx - txt.width(&s, 8) * 0.5).round(), y - 4.0, 8, c);
+        txt.draw(&file, x0, y - 4.0, 8, if a { pal(8) } else { pal(21) });
+        txt.draw(&mine, sx, y - 4.0, 8, if b == seals.len() { pal(10) } else { pal(21) });
+        // lo que hace falta, si cabe en medio
+        let need = "CON LOS DOS SE ABRE EL CORAZÓN";
+        let (l, r) = (x0 + txt.width(&file, 8) + 10.0, sx - 10.0);
+        let nw = txt.width(need, 8);
+        if r - l > nw && !(a && b == seals.len()) {
+            txt.draw(need, (r - nw).round(), y - 4.0, 8, pal(22));
+        }
         gl_use_material(&mats.ui);
     }
 }
@@ -1185,8 +1318,8 @@ impl Game {
 mod tests {
     use super::*;
 
-    fn voyage(known: impl Fn(f32) -> [f32; PAGES]) -> usize {
-        let mut f = Expediente::default();
+    fn voyage(known: impl Fn(f32) -> [f32; PAGES], lap: u32) -> usize {
+        let mut f = Expediente::default().again(lap);
         for n in 1..=20 {
             for k in 0..100 {
                 let u = n as f32 - 1.0 + k as f32 / 100.0;
@@ -1208,17 +1341,19 @@ mod tests {
     /// Ni quien se deja estudiar llega antes de tiempo, ni quien se esconde vuela para siempre.
     #[test]
     fn el_corazon_se_abre_a_tiempo() {
-        assert_eq!(voyage(|_| [5.0; PAGES]), SHORT);
-        assert_eq!(voyage(|_| [0.0; PAGES]), LONG);
+        for lap in 0..3 {
+            assert_eq!(voyage(|_| [5.0; PAGES], lap), span(lap).0);
+            assert_eq!(voyage(|_| [0.0; PAGES], lap), span(lap).1);
+        }
         // las páginas se reparten por el camino
-        let n = voyage(|u| std::array::from_fn(|i| u / (5.0 + i as f32 * 0.45)));
+        let n = voyage(|u| std::array::from_fn(|i| u / (5.0 + i as f32 * 0.45)), 0);
         assert!((SHORT..=LONG).contains(&n), "{n}");
         let mut last = 0;
         for k in 0..900 {
             let u = k as f32 / 100.0;
-            assert!(allowed(u) >= granted(u));
-            assert!(allowed(u) - last <= 1 || k == 0, "salto en {u}");
-            last = allowed(u);
+            assert!(allowed(u, SHORT) >= granted(u, LONG));
+            assert!(allowed(u, SHORT) - last <= 1 || k == 0, "salto en {u}");
+            last = allowed(u, SHORT);
         }
     }
 

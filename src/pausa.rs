@@ -13,11 +13,13 @@ use macroquad::prelude::*;
 impl Game {
     /// Cuántas tarjetas caben en cada fila de la pausa, dejando lugar para los cuadros.
     pub fn card_cols(&self) -> usize {
-        if self.screen.x < 460.0 {
-            11
-        } else {
-            13
-        }
+        let wide = match self.mode {
+            // al final van dentro de la columna de los números
+            Mode::Over => (self.screen.x * 0.54).min(344.0) - 6.0,
+            _ if self.screen.x < 460.0 => self.screen.x - 24.0,
+            _ => 234.0,
+        };
+        (wide / 18.0).floor().clamp(6.0, 16.0) as usize
     }
 
     /// Dónde va cada cuadro, si la pantalla da para tanto.
@@ -39,7 +41,10 @@ impl Game {
     pub fn draw_pause_boxes(&self, txt: &Txt, mats: &Mats) {
         self.draw_dossier(txt, mats);
         let Some([l, r]) = self.pause_boxes() else { return };
-        self.draw_what_hurts(txt, mats, l);
+        let y = self.draw_what_hurts(txt, mats, l);
+        // abajo va el expediente
+        let floor = self.screen.y - 69.0;
+        self.draw_what_saves(txt, mats, Rect::new(l.x, y + 4.0, l.w, 0.0), floor);
         let y = self.draw_my_power(txt, mats, r);
         self.draw_my_ship(txt, mats, Rect::new(r.x, y + 5.0, r.w, 0.0));
         gl_use_material(&mats.ui);
@@ -54,17 +59,35 @@ impl Game {
         let w = (vw - 2.0 * self.inset() - 16.0).min(2.0 * (label + 172.0)).floor();
         let h = 61.0;
         let r = Rect::new(((vw - w) * 0.5).floor(), vh - h - 4.0, w, h);
-        let head = format!("EXPEDIENTE {:.0}% · CON 100% SE ABRE EL CORAZÓN", f.share() * 100.0);
-        let head = if f.full() {
-            "EXPEDIENTE COMPLETO: YA TE CONOCE"
-        } else {
-            &head
-        };
+        let head = format!("EXPEDIENTE {:.0}%", f.share() * 100.0);
+        let head = if f.full() { "EXPEDIENTE COMPLETO" } else { &head };
         self.sheet(txt, mats, r, h, head, pal(8));
+        // los sellos del Corazón, del otro lado
+        let seals = crate::sellos::seals(self.run.lap);
+        let broken = self.run.seals.len();
+        let (pitch, sw) = crate::sellos::seal_pitch(seals.len());
+        let mut sx = r.x + r.w - pitch * seals.len() as f32 - 3.0;
+        let mine = format!("SELLOS {broken}/{}", seals.len());
+        let c = if broken == seals.len() { pal(10) } else { pal(21) };
+        gl_use_material(&mats.text_ui);
+        let from = r.x + 6.0 + txt.width(head, 8) + 12.0;
+        // en una hoja angosta no cabe el letrero: los sellos se cuentan solos
+        if sx - txt.width(&mine, 8) - 5.0 >= from - 4.0 {
+            txt.draw(&mine, sx - txt.width(&mine, 8) - 5.0, r.y + 12.0, 8, c);
+        }
+        let need = "CON LOS DOS SE ABRE EL CORAZÓN";
+        if from + txt.width(need, 8) < sx - txt.width(&mine, 8) - 15.0 {
+            txt.draw(need, from.round(), r.y + 12.0, 8, pal(22));
+        }
+        gl_use_material(&mats.ui);
+        for s in seals {
+            self.draw_seal(*s, vec2(sx, r.y + 3.0), sw);
+            sx += pitch;
+        }
         let half = (w * 0.5).floor();
         for (i, p) in ALL_PAGES.into_iter().enumerate() {
             let x = r.x + 6.0 + (i / 4) as f32 * half;
-            let y = r.y + 24.0 + (i % 4) as f32 * 11.0;
+            let y = r.y + 26.0 + (i % 4) as f32 * 10.0;
             let done = f.has(p);
             let k = f.fill[p as usize].min(1.0);
             // cerrada: el cuadro lleno. Si no, se va llenando de abajo hacia arriba
@@ -97,7 +120,7 @@ impl Game {
         }
     }
 
-    fn sheet(&self, txt: &Txt, mats: &Mats, r: Rect, h: f32, title: &str, c: Color) {
+    pub fn sheet(&self, txt: &Txt, mats: &Mats, r: Rect, h: f32, title: &str, c: Color) {
         gl_use_material(&mats.ui);
         draw_rectangle(r.x, r.y, r.w, h, Color::new(0.05, 0.04, 0.1, 0.9));
         frame(r.x, r.y, r.w, h, 1.0, pal(22));
@@ -108,9 +131,11 @@ impl Game {
     }
 
     /// De qué fueron tus golpes, de más a menos, y con qué se está ensañando el Corazón.
-    fn draw_what_hurts(&self, txt: &Txt, mats: &Mats, r: Rect) {
+    fn draw_what_hurts(&self, txt: &Txt, mats: &Mats, r: Rect) -> f32 {
         let w = &self.run.weak;
-        let top: Vec<_> = w.ranking().into_iter().take(4).collect();
+        // (si ya hay algo que te salva, se aprieta para que quepan los dos)
+        let many = if self.what_saves().is_empty() { 4 } else { 3 };
+        let top: Vec<_> = w.ranking().into_iter().take(many).collect();
         let tail = if w.focus.is_some() {
             27.0
         } else if w.tamed.is_empty() {
@@ -165,6 +190,7 @@ impl Game {
                 draw_icon(b.icon(), q, 1.0, b.ramp(), 1.0);
             }
         }
+        r.y + h
     }
 
     /// Tu definitiva: qué hace, de qué nivel es y cuánto le falta. Devuelve dónde termina.
@@ -185,14 +211,21 @@ impl Game {
         };
         let c = ramp_color(u.ramp(), 0.7);
         let name = wrap(txt, u.name(), r.w - 32.0);
+        // con varios, en vez de la explicación va la fila para cambiarlos
+        let slots = self.power_slots(r);
+        let many = slots.len() > 1;
+        let shelf = slots.last().filter(|_| many).map_or(0.0, |q| q.y + q.h - r.y - 14.0);
         let desc = settled(u.desc().map(|d| tr(d).to_string()).join(" "));
-        let desc = wrap(txt, &desc, r.w - 12.0);
-        let top = 10.0 * name.len().max(2) as f32;
+        let desc = if many { Vec::new() } else { wrap(txt, &desc, r.w - 12.0) };
+        let top = shelf + 10.0 * name.len().max(2) as f32;
         let h = 20.0 + top + 10.0 * desc.len() as f32 + 25.0;
-        self.sheet(txt, mats, r, h, "TU DEFINITIVA", c);
-        draw_icon(u.icon(), vec2(r.x + 15.0, r.y + 27.0), 1.0, u.ramp(), 1.0);
+        self.sheet(txt, mats, r, h, if many { "TUS PODERES" } else { "TU DEFINITIVA" }, c);
+        if many {
+            self.draw_power_slots(&slots);
+        }
+        draw_icon(u.icon(), vec2(r.x + 15.0, r.y + 27.0 + shelf), 1.0, u.ramp(), 1.0);
         for (i, s) in name.iter().enumerate() {
-            put(s, r.x + 27.0, r.y + 25.0 + 10.0 * i as f32, WHITE);
+            put(s, r.x + 27.0, r.y + 25.0 + shelf + 10.0 * i as f32, WHITE);
         }
         let mut y = r.y + 27.0 + top;
         for s in &desc {
@@ -210,6 +243,14 @@ impl Game {
             format!("{:.0}%", self.run.ult_charge * 100.0)
         };
         put(&s, r.x + r.w - 6.0 - txt.width(&s, 8), y + 1.0, c);
+        let k = self.run.strain();
+        if k > 1.15 {
+            let s = format!("CANSADA X{k:.1}");
+            let w = r.w - 12.0 - txt.width("100%", 8) - 46.0;
+            if txt.width(&s, 8) < w {
+                put(&s, r.x + 50.0, y + 1.0, pal(8));
+            }
+        }
         let full = r.w - 12.0;
         draw_rectangle(r.x + 6.0, y + 5.0, full, 3.0, pal(24));
         draw_rectangle(
@@ -220,6 +261,46 @@ impl Game {
             c,
         );
         r.y + h
+    }
+
+    /// Los que tienes, en fila: el que traes puesto va encendido y los cansados, con sus puntos.
+    fn draw_power_slots(&self, slots: &[Rect]) {
+        let want = self.wanted();
+        for (q, o) in slots.iter().zip(&self.run.powers) {
+            let on = self.run.ult == Some(o.ult);
+            let c = ramp_color(o.ult.ramp(), 0.7);
+            draw_rectangle(q.x, q.y, q.w, q.h, if on { alpha(c, 0.35) } else { pal(25) });
+            let need = want == Some(o.ult) && (self.time * 3.0).fract() < 0.6;
+            let edge = match (on, need) {
+                (true, _) => WHITE,
+                (_, true) => pal(10),
+                _ => alpha(c, 0.6),
+            };
+            frame(q.x, q.y, q.w, q.h, 1.0, edge);
+            draw_icon(
+                o.ult.icon(),
+                vec2(q.x + 7.5, q.y + 7.0),
+                1.0,
+                o.ult.ramp(),
+                if on { 1.0 } else { 0.75 },
+            );
+            self.draw_worn(o.worn, vec2(q.x + 8.0, q.y + q.h - 3.0));
+        }
+    }
+
+    /// En la pausa, tocar un poder se lo pone.
+    pub fn pause_tap(&mut self, p: Vec2) {
+        let Some([_, r]) = self.pause_boxes() else { return };
+        let slots = self.power_slots(r);
+        if slots.len() < 2 || self.power.is_some() {
+            return;
+        }
+        let hit = slots
+            .iter()
+            .position(|q| Rect::new(q.x - 1.0, q.y - 2.0, q.w + 2.0, q.h + 4.0).contains(p));
+        if let Some(u) = hit.and_then(|i| self.run.powers.get(i)).map(|o| o.ult) {
+            self.put_on(u);
+        }
     }
 
     /// En cuál de tus versiones vas: su dibujo y su ventaja.

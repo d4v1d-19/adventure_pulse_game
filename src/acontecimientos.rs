@@ -793,7 +793,7 @@ impl Game {
                 // columnas de agujas con un hueco que sube y baja
                 self.x.curtain += 0.62;
                 let gap = b.y * 0.52 + (self.x.curtain).sin() * b.y * 0.3;
-                let half = 32.0 - 1.3 * self.run.depth();
+                let half = 32.0 - 1.3 * self.run.deep();
                 let mut y = 6.0;
                 let bs = self.bspeed();
                 while y < b.y {
@@ -802,7 +802,7 @@ impl Game {
                     }
                     y += 11.0;
                 }
-                Some(1.25 - 0.05 * self.run.depth())
+                Some(1.25 - 0.05 * self.run.deep())
             }
             Ev::Plasma if ready && t < 9.6 && self.x.plasma.len() < 3 => {
                 let w = gen_range(80.0, 150.0);
@@ -813,7 +813,7 @@ impl Game {
                     t: 0.0,
                     top: gen_range(0, 2) == 0,
                 });
-                Some(1.7 - 0.12 * self.run.depth())
+                Some(1.7 - 0.12 * self.run.deep())
             }
             Ev::Suns if ready && t < 10.5 => {
                 self.x.suns.push(Sun {

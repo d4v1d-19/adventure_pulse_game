@@ -14,6 +14,7 @@
 
 use crate::acontecimientos::*;
 use crate::armas::Tool;
+use crate::balanza::Guard;
 use crate::camara::{Cam, Relic};
 use crate::cruces::Lock;
 use crate::definitivas::{Power, Ult};
@@ -36,6 +37,7 @@ use crate::naves::*;
 use crate::nova::{Act, Nova};
 use crate::planetas::Land;
 use crate::retrato::{Mark, Portrait};
+use crate::sellos::{routes, Seal, Table};
 use crate::sonido::Sfx;
 use crate::trampas::*;
 use crate::zonas::*;
@@ -77,7 +79,7 @@ const WAVES_LEN: f32 = 66.0;
 const HEART_LEN: f32 = 50.0;
 
 /// Segundos que toma, como mínimo, quitarle toda la vida a un jefe; y al núcleo de uno forjado.
-const BOSS_PACE: f32 = 26.0;
+const BOSS_PACE: f32 = 32.0;
 /// La singularidad es una sola pieza sin escolta: tarda más en apagarse.
 const MAW_PACE: f32 = 36.0;
 /// Lo más que una sola definitiva le quita completo a un jefe (en partes de su vida).
@@ -514,6 +516,8 @@ pub struct Orden {
     pub pulso: bool,
     /// Soltar la habilidad definitiva.
     pub ulti: bool,
+    /// Ponerse otro poder.
+    pub cambia: bool,
 }
 
 // ───────────────────────────── partida ─────────────────────────────
@@ -549,6 +553,8 @@ pub enum PickKind {
     Wait,
     /// Con cuál de tus otras versiones sigues.
     Ship,
+    /// La realidad de una nave te llama: no hay nada que elegir (`deuda.rs`).
+    Call,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -634,8 +640,14 @@ pub struct Run {
     pub grazes: u32,
     pub best_mult: u32,
     pub events_seen: u32,
-    /// Ya te giraron el mundo en esta vuelta.
+    /// Ya te giraron el mundo en esta vuelta, y ya se armó el que junta lo que dejaste.
     pub slammed: bool,
+    pub forged: bool,
+    /// Lo que le deben tus naves a sus realidades (`deuda.rs`).
+    pub debt: crate::deuda::Debt,
+    /// El segundo jefe de este escenario, si viene uno, y si ya es con él la pelea.
+    pub encore: Option<BossPlan>,
+    pub second: bool,
     /// Miradores que ya pasaste.
     pub vistas: u32,
     /// Segundos de vuelo.
@@ -657,6 +669,9 @@ pub struct Run {
     pub arms: crate::armas::Arsenal,
     /// Lo que el Corazón ya sabe de ti, página por página.
     pub file: Expediente,
+    /// Los sellos del Corazón que ya rompiste en esta vuelta, y hace cuánto el último.
+    pub seals: Vec<Seal>,
+    pub seal_t: f32,
     /// Qué tan alterado está por no poder tocarte (0..5). Lo mueve `coraza.rs`.
     pub alert: f32,
     /// Cuentas para ajustar la dificultad (solo se llenan en las pruebas).
@@ -665,6 +680,10 @@ pub struct Run {
     pub ult: Option<Ult>,
     pub ult_lv: u8,
     pub ult_charge: f32,
+    /// Todas las que tienes, con su cansancio, y si ya se explicó lo de cansarse y lo del miedo.
+    pub powers: Vec<crate::poderes::Own>,
+    pub told_worn: bool,
+    pub told_fear: bool,
     /// Con cuál de tus versiones vuelas, cuántas veces cambiaste y cuáles has traído (un bit cada
     /// una).
     pub form: Form,
@@ -699,9 +718,26 @@ pub struct Tally {
     pub slow: f32,
     /// Naves modulares caídas: (segundos desde el primer golpe, piezas, piezas que le quedaban).
     pub kills: Vec<(f32, u32, u32)>,
+    /// Segundos de pelea, y de esos cuántos protegido por: respiro, escudo, Pulso y definitiva.
+    pub secs: f32,
+    pub safe: [f32; 4],
+    /// Segundos en que nada podía bajarte un casco, por lo que fuera.
+    pub sure: f32,
+    /// Candados por segundo (dos puestos a la vez cuentan doble).
+    pub locked: f32,
+    /// Cascos perdidos, Pulsos, cápsulas que recogiste y deseos.
+    pub lost: u32,
+    pub waves: u32,
+    pub caps: u32,
+    pub wishes: u32,
 }
 
 impl Run {
+    #[cfg(test)]
+    pub fn blank() -> Run {
+        Run::new(7)
+    }
+
     fn new(seed: u32) -> Run {
         let mut theme = Theme::random();
         theme.ramp = Ramp::Lime;
@@ -711,7 +747,7 @@ impl Run {
             lap: 0,
             zone: Zone::Rust,
             modi: Modifier::Calm,
-            boss: plan(Zone::Heart, 0, false),
+            boss: plan(Zone::Heart, 0, false, 0),
             visited: Vec::new(),
             cleared: 0,
             trapped: 0,
@@ -761,6 +797,10 @@ impl Run {
             best_mult: 1,
             events_seen: 0,
             slammed: false,
+            debt: Default::default(),
+            forged: false,
+            encore: None,
+            second: false,
             vistas: 0,
             time: 0.0,
             picks_left: 0,
@@ -778,11 +818,16 @@ impl Run {
             weak: Weak::new(),
             arms: Default::default(),
             file: Expediente::default(),
+            seals: Vec::new(),
+            seal_t: 99.0,
             alert: 0.0,
             tally: Tally::default(),
             ult: None,
             ult_lv: 0,
             ult_charge: 0.0,
+            powers: Vec::new(),
+            told_worn: false,
+            told_fear: false,
             form: Form::Own,
             swaps: 0,
             flown: 1,
@@ -797,7 +842,9 @@ impl Run {
     /// El viaje dura entre siete y nueve escenarios, así que cada uno sube un poco menos de uno.
     pub fn depth(&self) -> f32 {
         let n = self.visited.len() as f32;
-        let d = if n > 0.0 { 1.0 + (n - 1.0) * 0.72 } else { 0.0 };
+        // la primera vuelta es más larga: sube más despacio y llega a lo mismo
+        let step = if self.lap == 0 { 0.58 } else { 0.72 };
+        let d = if n > 0.0 { 1.0 + (n - 1.0) * step } else { 0.0 };
         if self.zone == Zone::Heart {
             (d + 0.8).clamp(6.2, 7.0)
         } else {
@@ -805,9 +852,25 @@ impl Run {
         }
     }
 
-    /// Dificultad: sube con cada escenario visitado y mucho con cada vuelta.
+    /// Como `depth`, pero cada vuelta empieza donde terminó la anterior.
+    pub fn heat(&self) -> f32 {
+        self.depth() + self.lap as f32 * 6.0
+    }
+
+    /// Lo mismo, hasta lo más hondo de la primera vuelta; de ahí en adelante crece a `k` del paso.
+    fn late(&self, k: f32) -> f32 {
+        let h = self.heat();
+        h.min(7.0) + k * (h - 7.0).max(0.0)
+    }
+
+    /// Qué tan hondo vas, para lo que tiene un tope (0..7,5).
+    pub fn deep(&self) -> f32 {
+        self.heat().min(7.5)
+    }
+
+    /// Dificultad: sube con cada escenario visitado y con cada vuelta.
     pub fn tier(&self) -> f32 {
-        0.5 + self.depth() * 0.8 + self.lap as f32 * 2.4
+        0.5 + 0.8 * self.late(0.45)
     }
 
     /// Como `depth`, pero no vuelve a empezar con cada vuelta.
@@ -846,6 +909,18 @@ impl Run {
         (self.power() / 6.5).max(1.0).powf(0.93)
     }
 
+    /// Con cuánto llegas al Corazón (0..1): 0, el mazo con el que llega casi cualquiera; 1, todas las
+    /// tarjetas. Entre más traes, más aprieta: la pelea es la misma para todos.
+    pub fn might(&self) -> f32 {
+        ((self.power().max(1.0) / 20.0).ln() / (110.0f32 / 20.0).ln()).clamp(0.0, 1.0)
+    }
+
+    /// Cuánto te exige (0..1,4): lo sobrado que vas, más lo que aprieta el Corazón cuando no te
+    /// dejas leer (`expediente.rs`).
+    pub fn push(&self) -> f32 {
+        (self.swagger() + 0.8 * self.file.press).min(1.4)
+    }
+
     /// Qué tan sobrado vas (0..1): la alerta crece mientras nadie te toca y baja con cada golpe.
     pub fn swagger(&self) -> f32 {
         (self.alert / 5.0).clamp(0.0, 1.0)
@@ -877,6 +952,8 @@ pub struct Game {
     /// La entrada del jefe, el letrero con su nombre y las franjas de cine (0..1).
     pub intro: Option<Box<crate::entrada::Intro>>,
     pub card: Option<crate::entrada::Card>,
+    /// Segundos que le quedan al jefe para arrancar sin que le pegues (`entrada.rs`).
+    pub lead: f32,
     pub cine: f32,
     pub ritmo: crate::ritmo::Ritmo,
     pub fx: Fx,
@@ -893,6 +970,7 @@ pub struct Game {
     pub hull_max: i32,
     /// La respuesta del Corazón cuando vas demasiado acorazado.
     pub coraza: crate::coraza::Coraza,
+    pub balanza: crate::balanza::Balanza,
     pub shield_up: bool,
     pub shield_t: f32,
     pub pulse: f32,
@@ -920,6 +998,9 @@ pub struct Game {
     pub power: Option<Power>,
     pub cut: f32,
     pub spoils: Vec<Ult>,
+    /// A qué le teme el jefe de ahora, y hace cuánto cambiaste de poder.
+    pub fear: crate::poderes::Fear,
+    pub swap_t: f32,
     /// Con qué se está pegando ahora mismo.
     pub tool: Tool,
     pub titan: Option<Box<crate::titanes::Titan>>,
@@ -1020,6 +1101,8 @@ pub struct Game {
     pub held: f32,
     /// El corte que se ve es del reverso, con esta definitiva.
     pub cut_foe: Option<Ult>,
+    /// Lo que dice arriba del nombre, si no es la tuya: un eco, o alguien que te debía una.
+    pub cut_tag: Option<&'static str>,
     /// Niveles dentro de niveles.
     pub nest: Nest,
     /// La estrella que revienta (y el centro de todo lo que gira).
@@ -1060,6 +1143,7 @@ impl Game {
             cam: Cam::default(),
             intro: None,
             card: None,
+            lead: 0.0,
             cine: 0.0,
             ritmo: Default::default(),
             fx: Fx::default(),
@@ -1075,6 +1159,7 @@ impl Game {
             hull: 3,
             hull_max: 3,
             coraza: Default::default(),
+            balanza: Default::default(),
             shield_up: false,
             shield_t: 0.0,
             pulse: 0.0,
@@ -1100,6 +1185,8 @@ impl Game {
             power: None,
             cut: 0.0,
             spoils: Vec::new(),
+            fear: Default::default(),
+            swap_t: 9.0,
             tool: Tool::Cannon,
             titan: None,
             boss_out: Out::default(),
@@ -1189,6 +1276,7 @@ impl Game {
             burst: 0.0,
             held: 0.0,
             cut_foe: None,
+            cut_tag: None,
             nest: Nest::default(),
             nova: Nova::default(),
             hole: Hoyo::default(),
@@ -1220,12 +1308,14 @@ impl Game {
         self.power = None;
         self.cut = 0.0;
         self.spoils.clear();
+        self.fear = Default::default();
         self.score = 0;
         self.mult = 1;
         self.chain = 0.0;
         self.hull = 3;
         self.hull_max = 3;
         self.coraza = Default::default();
+        self.balanza = Default::default();
         self.shield_up = false;
         self.pulse = 0.35;
         self.boosts = [0.0; TEMPS.len()];
@@ -1292,6 +1382,7 @@ impl Game {
         self.intro = None;
         self.held = 0.0;
         self.cut_foe = None;
+        self.cut_tag = None;
         self.forge = Forge::default();
         self.relics.clear();
         self.debris.clear();
@@ -1319,6 +1410,10 @@ impl Game {
     }
 
     pub fn offer_routes(&mut self) {
+        if self.debt_calls() {
+            // antes que cualquier ruta: hay una realidad que se quedó sola
+            return;
+        }
         if self.duo_on() {
             // entre dos, primero una tarjeta para el otro; la ruta la eligen por turnos
             self.duo_after_cards();
@@ -1328,14 +1423,17 @@ impl Game {
     }
 
     pub fn offer_routes_now(&mut self) {
-        if self.run.visited.len() == WILD_AT {
+        if self.run.visited.len() == wild_at(self.run.lap) {
             crate::mundo::invent(&self.run.mind);
         }
         self.settle_file();
-        // el jefe que gira el mundo sale una vez por vuelta: en el primero o, si no, en el segundo
-        let n = self.run.visited.len();
-        let slam = !self.run.slammed && (n >= 1 || gen_range(0, 2) == 0);
-        self.routes = routes(&self.run.visited, self.run.cleared, slam, self.run.file.full());
+        self.routes = routes(&Table {
+            visited: &self.run.visited,
+            total: self.run.cleared,
+            known: self.run.file.full(),
+            lap: self.run.lap,
+            missing: &self.seals_left(),
+        });
         self.pick = PickKind::Route;
         self.pick_t = 0.0;
         self.mode = Mode::Pick;
@@ -1344,7 +1442,7 @@ impl Game {
 
     /// Un lugar que todavía no se abre (se muestra con candado cuando solo hay dos rutas).
     pub fn far_off(&self) -> Option<(Zone, usize)> {
-        locked(&self.run.visited).filter(|_| self.routes.len() == 2)
+        locked(&self.run.visited, self.run.lap).filter(|_| self.routes.len() == 2)
     }
 
     fn luck(&self) -> f32 {
@@ -1380,14 +1478,14 @@ impl Game {
         };
         // con el casco al tope, la tarjeta de casco ya no sale
         let mut have = self.run.taken.clone();
-        if self.hull_max >= crate::coraza::HULL_TOP {
+        if self.hull_cap() >= crate::coraza::HULL_TOP {
             have.extend([Upgrade::Hull; 2]);
         }
         self.offers = offer(&have, n, luck);
         let copies = self.run.regress > 0 && self.copies_wanted() < COPIES;
         let mut tries = 0;
         while self.offers.len() < 3 {
-            let p = pact(self.hull_max, copies);
+            let p = pact(self.hull_cap(), copies);
             let same = |u: &Upgrade| u.name() == p.name();
             tries += 1;
             if tries > 40 || !self.offers.iter().any(same) {
@@ -1404,6 +1502,9 @@ impl Game {
         if self.run.sparks < self.run.extra {
             self.snd(Sfx::Deny);
             return;
+        }
+        if DEBUG {
+            println!("COMPRA {} {}", self.run.extra, self.run.visited.len());
         }
         self.run.sparks -= self.run.extra;
         self.run.extra = (self.run.extra as f32 * 1.6 / 50.0).round() as u32 * 50;
@@ -1453,6 +1554,12 @@ impl Game {
                 if self.pick_t > 1.4 {
                     self.birth = None;
                     self.offer_routes();
+                }
+            }
+            PickKind::Call => {
+                if self.pick_t > 1.4 {
+                    self.snd(Sfx::Whoosh);
+                    self.answer_call();
                 }
             }
             PickKind::Gift => self.duo_give(i),
@@ -1511,7 +1618,13 @@ impl Game {
         }
         self.run.visited.clear();
         self.run.slammed = false;
+        self.run.forged = false;
+        self.run.encore = None;
+        self.run.second = false;
         self.run.seen.clear();
+        // un viaje nuevo de verdad: otro expediente que llenar y otros sellos que romper
+        self.run.file = self.run.file.again(self.run.lap);
+        self.run.seals.clear();
         self.run.nemesis = NemesisInfo {
             name: boss_name(0),
             theme: self.run.nemesis.theme,
@@ -1533,7 +1646,15 @@ impl Game {
         );
     }
 
+    #[track_caller]
     pub fn apply_upgrade(&mut self, u: Upgrade) {
+        if DEBUG {
+            println!(
+                "TOMA {} {} {u:?}",
+                std::panic::Location::caller(),
+                self.run.visited.len()
+            );
+        }
         self.run.taken.push(u);
         self.log(Mark::Card(u));
         let mut blood = u == Upgrade::Hull;
@@ -1582,6 +1703,7 @@ impl Game {
                     Bane::Swift => r.swift *= 1.08,
                     Bane::Horde => r.horde *= 0.88,
                     Bane::Eyes => r.eyes *= 0.78,
+                    Bane::Glass if self.balanza.caged > 0 => self.balanza.caged -= 1,
                     Bane::Glass => {
                         self.hull_max = (self.hull_max - 1).max(1);
                         self.hull = self.hull.min(self.hull_max);
@@ -1604,6 +1726,48 @@ impl Game {
         }
     }
 
+    /// En dos lugares de la primera vuelta, cuando cae el jefe llega otro que nadie esperaba: el que
+    /// gira el mundo (`true`) y, más adelante, el que se arma con lo que dejaste tirado. Así nadie le
+    /// quita su sitio al jefe del lugar.
+    fn pick_encore(&self, zone: Zone) -> Option<bool> {
+        if self.run.lap > 0 || self.duo_on() {
+            return None;
+        }
+        let n = self.run.visited.len();
+        let mine = |z: Zone| matches!(z, Zone::Rust | Zone::Coral | Zone::Station | Zone::Corona);
+        // los que quedan para más adelante
+        let later = ZONES
+            .iter()
+            .filter(|z| mine(**z) && **z != zone && !self.run.visited.contains(z))
+            .count();
+        if !(mine(zone) || matches!(zone, Zone::Sea | Zone::City) && later == 0) {
+            return None;
+        }
+        if !self.run.slammed {
+            (n >= 1 || later == 0).then_some(true)
+        } else if !self.run.forged {
+            (n >= 5 || later == 0).then_some(false)
+        } else {
+            None
+        }
+    }
+
+    /// Cayó el jefe del lugar, y con lo que quedó de él se está armando otro.
+    fn begin_encore(&mut self, next: BossPlan) {
+        self.note(&format!("segundo jefe {:?}", next.kind));
+        self.run.boss = next;
+        self.run.second = true;
+        self.stage = Stage::Warning;
+        self.stage_t = 0.0;
+        self.begin_intro();
+        let at = vec2(self.bounds.x - 6.0, self.bounds.y * 0.5);
+        if self.hull <= 1 {
+            self.drop_pickup(at, Boost::Repair);
+        } else {
+            self.drop_cycle(at);
+        }
+    }
+
     pub fn enter_zone(&mut self, r: Route) {
         // estos dos traen su propio guion
         let star = matches!(r.zone, Zone::Nova | Zone::Hole);
@@ -1612,21 +1776,32 @@ impl Game {
             && match self.run.visited.len() {
                 _ if r.zone == Zone::Heart => true,
                 2 | 3 => self.run.nemesis.meetings == 0,
-                5 | 6 => self.run.nemesis.meetings <= 1,
+                6 | 7 => self.run.nemesis.meetings <= 1,
                 _ => false,
             };
         // el mercader pasa seguro dos veces: al principio y cuando ya tienes con qué comprar
         let shops = self.run.seen.iter().filter(|e| **e == Ev::Merchant).count();
         let n = self.run.visited.len();
-        let shop_due = !star && r.zone != Zone::Heart && (n >= 1 && shops == 0 || n >= 5 && shops == 1);
+        let shop_due =
+            !star && r.zone != Zone::Heart && (n >= 1 && shops == 0 || n >= 5 && shops == 1 || n >= 8 && shops == 2);
         self.run.zone = r.zone;
         self.run.modi = r.modi;
         self.run.boss = r.boss;
         self.run.slammed |= r.boss.kind == BossKind::Forged(true);
+        self.run.second = false;
+        self.run.encore = self.pick_encore(r.zone).map(|slam| {
+            if slam {
+                self.run.slammed = true;
+            } else {
+                self.run.forged = true;
+            }
+            crate::forja::encore(slam)
+        });
         if r.zone != Zone::Heart {
             self.run.visited.push(r.zone);
         }
         self.log(Mark::Zone(r.zone));
+        self.debt_notice();
         if r.zone == Zone::Heart {
             if let Some(m) = self.run.mind.melody(12) {
                 self.run.motif = m;
@@ -1758,6 +1933,12 @@ impl Game {
         }
         // la definitiva y el Pulso están uno al lado del otro: gana el más cercano
         let (dc, dr) = self.ult_button();
+        if let Some((sc, sr)) = self.swap_button() {
+            if p.distance(sc) < sr + 6.0 && p.distance(sc) - sr < p.distance(dc) - dr {
+                self.orden.cambia = true;
+                return;
+            }
+        }
         let near = p.distance(dc) < p.distance(uc) + dr - ur;
         if self.run.ult.is_some() && near && p.distance(dc) < dr + 10.0 {
             if self.ult_ready() || self.army_ready() {
@@ -1897,6 +2078,7 @@ impl Game {
         let gold = if self.gold > 0.0 { 3 } else { 1 };
         // mientras más alterado, mejor paga
         let pts = base * self.mult as u64 * gold * (10 + self.run.alert as u64) / 10;
+        let pts = (pts as f64 * self.crown_pay() as f64) as u64;
         self.score += pts;
         if show {
             self.float_text(pos, format!("+{}", fmt_num(pts)), Ramp::Gold);
@@ -1918,6 +2100,15 @@ impl Game {
     }
 
     pub fn drop_pickup(&mut self, pos: Vec2, kind: Boost) {
+        if self.barred(if kind == Boost::Repair {
+            Guard::Mend
+        } else {
+            Guard::Caps
+        }) {
+            // bajo candado: en su lugar, chispas
+            self.spawn_gems(pos, 6);
+            return;
+        }
         self.pity = 0.0;
         self.pickups.push(Pickup {
             pos,
@@ -1940,7 +2131,11 @@ impl Game {
         }
     }
 
+    #[track_caller]
     pub fn drop_card(&mut self, pos: Vec2) {
+        if DEBUG {
+            println!("SUELTA {} {}", std::panic::Location::caller(), self.run.visited.len());
+        }
         self.cards.push(CardDrop {
             pos,
             vel: vec2(-30.0, 0.0),
@@ -1962,6 +2157,7 @@ impl Game {
     }
 
     pub fn charge_pulse(&mut self, k: f32) {
+        let k = if self.barred(Guard::Pulse) { 0.0 } else { k };
         // la tuya es la que mejor lo carga: a las demás les cuesta un 30% más
         let k = if self.run.form == Form::Own { k } else { k / 1.3 };
         let before = self.pulse.floor();
@@ -1974,7 +2170,7 @@ impl Game {
 
     /// Posiciones de los escudos que giran alrededor de la nave (tarjeta ÓRBITA).
     pub fn orbitals(&self) -> Vec<Vec2> {
-        let n = self.run.orbit;
+        let n = if self.barred(Guard::Orbit) { 0 } else { self.run.orbit };
         (0..n)
             .map(|i| self.player + Vec2::from_angle(self.time * 3.2 + i as f32 * TAU / n as f32) * 15.0)
             .collect()
@@ -2006,9 +2202,7 @@ impl Game {
 
     /// Velocidad de las balas enemigas.
     pub fn bspeed(&self) -> f32 {
-        (0.92 + 0.08 * self.run.depth() + 0.2 * self.run.lap.min(6) as f32)
-            * self.run.swift
-            * (1.0 + 0.18 * self.run.swagger())
+        (0.92 + 0.08 * self.run.late(0.42)) * self.run.swift.min(1.5) * (1.0 + 0.18 * self.run.push())
     }
 
     /// Lo que jala balas, rocas y chispas.
@@ -2159,6 +2353,7 @@ impl Game {
             self.cut = (self.cut - real_dt).max(0.0);
             if self.cut <= 0.0 {
                 self.cut_foe = None;
+                self.cut_tag = None;
             }
             dt *= if self.cut > 0.18 { 0.05 } else { 0.5 };
         }
@@ -2210,6 +2405,9 @@ impl Game {
         match self.mode {
             Mode::Title => self.update_title(dt),
             Mode::Play => {
+                if std::mem::take(&mut self.orden.cambia) {
+                    self.swap_power();
+                }
                 if std::mem::take(&mut self.orden.ulti) {
                     self.cast_ult();
                 }
@@ -2217,6 +2415,8 @@ impl Game {
                 self.update_fenix(real_dt);
                 if self.mode == Mode::Play {
                     self.update_power(dt);
+                    self.update_fear(dt);
+                    self.swap_t += real_dt;
                 }
                 self.flota.wait -= dt;
                 if self.flota.due && self.flota.wait <= 0.0 && self.hangar_ok() {
@@ -2298,6 +2498,7 @@ impl Game {
     /// Un cuadro con la grieta abierta: la oleada, el jefe y el calendario de este lado esperan.
     fn update_alternate(&mut self, dt: f32, pdt: f32) {
         self.run.time += dt;
+        self.run.seal_t += dt;
         self.run.clean += dt;
         let goal = self.rift_pace();
         self.scroll_speed += (goal - self.scroll_speed) * (1.0 - (-1.4 * dt).exp());
@@ -2319,6 +2520,7 @@ impl Game {
         }
         self.update_extra(dt);
         self.update_traps(dt);
+        self.update_debt(dt);
         self.collisions();
         self.update_weak(dt);
         self.duo_shut_rift();
@@ -2356,8 +2558,10 @@ impl Game {
             return;
         }
         self.stage_t += dt;
-        self.pace = (self.pace + dt / self.boss_pace()).min(0.1);
+        // con la coraza puesta, la cuenta corre a la mitad: venir muy fuerte no la reemplaza
+        self.pace = (self.pace + dt / self.boss_pace() * self.dread()).min(0.1);
         self.run.time += dt;
+        self.run.seal_t += dt;
         self.run.clean += dt;
         let star = self.centered();
         if !star && self.run.zone != Zone::Heart && self.aim != 0.0 {
@@ -2412,7 +2616,7 @@ impl Game {
                 while let Some(&(at, ev)) = self.schedule.first() {
                     // el mirador espera a que haya calma, y mientras dura nada lo interrumpe
                     let calm = self.events.iter().all(|e| e.kind == Ev::Elite);
-                    let looking = self.events.iter().any(|e| e.kind == Ev::Vista);
+                    let looking = self.events.iter().any(|e| e.kind == Ev::Vista) || self.balanza.scene.is_some();
                     let hunted = self.coraza.hunt > 0.0;
                     if self.stage_t < at || looking || hunted || (ev == Ev::Vista && !calm) || self.duo_hush() {
                         break;
@@ -2567,7 +2771,9 @@ impl Game {
                 for c in self.cards.iter_mut() {
                     c.vel += dir_or(self.player - c.pos, Vec2::X) * 500.0 * dt;
                 }
-                if star {
+                if self.rescuing() {
+                    // estás ayudando a otra realidad: la mesa espera (`deuda.rs`)
+                } else if star {
                     let wait = if self.in_nova() { 5.8 } else { 3.4 };
                     if self.stage_t > wait && self.alive && self.cards.is_empty() {
                         self.run.picks_left = 1;
@@ -2575,6 +2781,13 @@ impl Game {
                             self.begin_depart();
                         } else {
                             self.leave_hole();
+                        }
+                    }
+                } else if self.run.encore.is_some() {
+                    // no venía solo
+                    if self.stage_t > 3.0 && self.alive {
+                        if let Some(next) = self.run.encore.take() {
+                            self.begin_encore(next);
                         }
                     }
                 } else if self.stage_t > 3.6 && self.alive && self.cards.is_empty() && self.run.zone == Zone::Heart {
@@ -2605,6 +2818,8 @@ impl Game {
         self.update_mind(dt);
         self.update_studies(dt);
         self.update_coraza(dt);
+        self.update_balanza(dt);
+        self.update_debt(dt);
     }
 
     /// ¿Se puede abrir una grieta sin cortar nada a la mitad?
@@ -2628,15 +2843,21 @@ impl Game {
 
     fn spawn_boss(&mut self) {
         self.pace = 0.1;
+        self.lead = 0.0;
         self.burst = 0.0;
         let fury = if self.run.modi == Modifier::Fury { 1.35 } else { 1.0 };
         self.note(&format!(
-            "jefe {:?} {:?} {:.0?}",
-            self.run.zone, self.run.boss.kind, self.run.arms.dealt
+            "jefe {:?} {:?} {:.0?} lee {:.2} aprieta {:.2}",
+            self.run.zone,
+            self.run.boss.kind,
+            self.run.arms.dealt,
+            self.run.file.share(),
+            self.run.file.press
         ));
         // entre dos, lo que le falta al cuerpo lo tiene su medio núcleo
         let part = if self.duo_on() { 0.78 } else { 1.0 };
         let k = (0.6 + 0.24 * self.run.climb()) * fury * self.run.edge() * part;
+        self.start_fear();
         if self.run.zone == Zone::Heart {
             self.spawn_heart();
         } else {
@@ -2685,10 +2906,16 @@ impl Game {
             self.hole_ends();
         }
         self.snd(Sfx::Victory);
-        self.log(Mark::Boss);
-        self.run.cleared += 1;
-        if self.run.zone != Zone::Heart {
-            self.win_ult();
+        self.unlock_all();
+        // el segundo jefe de un escenario no cuenta dos veces
+        let second = std::mem::take(&mut self.run.second);
+        if !second {
+            self.break_seal(pos);
+            self.log(Mark::Boss);
+            self.run.cleared += 1;
+            if self.run.zone != Zone::Heart {
+                self.win_ult();
+            }
         }
         let size = 7 + (self.run.tier() * 3.0) as u32;
         self.birth = self.run.lin.breed(size.min(30));
@@ -2701,6 +2928,12 @@ impl Game {
         if self.run.zone == Zone::Heart {
             self.banner("EL CORAZÓN SE DETIENE", "LA VUELTA SE COMPLETA", Ramp::Red);
             self.birth = None;
+        } else if self.run.encore.is_some() {
+            self.banner(
+                format!("{} {}", self.run.boss.name, beaten(self.run.boss.name)),
+                "PERO ALGO SE MUEVE ENTRE SUS RESTOS",
+                Ramp::Gold,
+            );
         } else {
             self.banner(
                 "ESCENARIO SUPERADO",
@@ -2780,6 +3013,23 @@ impl Game {
         self.pvel += (vel - self.pvel) * (1.0 - (-10.0 * dt).exp());
         self.bank = (rot(self.pvel, -self.aim).y * 0.004).clamp(-0.4, 0.4);
         self.invuln = (self.invuln - dt).max(0.0);
+        if matches!(self.stage, Stage::Waves | Stage::Boss) && !self.staging() {
+            let by = [
+                self.invuln > 0.0,
+                self.shield_up,
+                self.pulse_ring.is_some(),
+                self.power.is_some(),
+            ];
+            let locks = self.balanza.locks.len() as f32;
+            let y = &mut self.run.tally;
+            y.secs += dt;
+            y.locked += locks * dt;
+            for (s, on) in y.safe.iter_mut().zip(by) {
+                *s += if on { dt } else { 0.0 };
+            }
+            let ghost = self.boosts[5] > 0.0;
+            y.sure += if by[0] || by[1] || ghost { dt } else { 0.0 };
+        }
         for i in 0..TEMPS.len() {
             let before = self.boosts[i];
             self.boosts[i] = (before - dt).max(0.0);
@@ -2796,7 +3046,7 @@ impl Game {
                 self.snd(Sfx::Fading);
             }
         }
-        if self.run.shield && !self.shield_up {
+        if self.run.shield && !self.shield_up && !self.barred(Guard::Shield) {
             self.shield_t -= dt;
             if self.shield_t <= 0.0 {
                 self.shield_up = true;
@@ -2832,7 +3082,7 @@ impl Game {
             lead = *c;
         }
         // Pulso
-        if self.orden.pulso && self.pulse_ring.is_none() && !self.pit_key() && self.pulse >= 1.0 {
+        if self.orden.pulso && self.pulse_ring.is_none() && !self.pit_key() && self.pulse >= 1.0 && !self.debut() {
             self.release_pulse();
         }
         if self.second_wave && self.pulse_ring.is_none() {
@@ -2850,7 +3100,7 @@ impl Game {
     }
 
     fn fire(&mut self, dt: f32) {
-        if self.rift.mute_guns() || self.titan_hush() || self.fenix.rising() {
+        if self.rift.mute_guns() || self.titan_hush() || self.fenix.rising() || self.debut() {
             return;
         }
         // donde el tiempo camina contigo, también lo que tarda en salir una bala
@@ -3104,6 +3354,7 @@ impl Game {
 
     fn release_pulse(&mut self) {
         self.note_pulse();
+        self.run.tally.waves += 1;
         self.pulse -= 1.0;
         self.open_pit();
         if !self.pulse_stays() {
@@ -3111,6 +3362,9 @@ impl Game {
             self.run.mind.feel(0.25);
             self.lend_pulse();
             return;
+        }
+        if self.ebullets.iter().any(|e| self.was_coming(e)) {
+            self.saved_by(Guard::Pulse, 1.0);
         }
         self.nova_pulse();
         self.beat_now();
@@ -3135,9 +3389,13 @@ impl Game {
     }
 
     pub fn hurt_player(&mut self) {
+        if self.alive && self.temp(Boost::Ghost) {
+            self.phased();
+        }
         if !self.alive || self.invuln > 0.0 || GOD || self.temp(Boost::Ghost) {
             return;
         }
+        self.touched();
         self.run.mind.feel(1.0);
         if let Some(c) = self.cause {
             self.run.weak.hit(c);
@@ -3157,6 +3415,7 @@ impl Game {
         self.ebullets.retain(|e| e.pos.distance(p) > 46.0);
         if self.shield_up {
             self.shield_up = false;
+            self.saved_by(Guard::Shield, 1.0);
             self.run.tally.shields += 1;
             self.shield_t = 25.0;
             self.calm_down(0.7);
@@ -3181,7 +3440,12 @@ impl Game {
             self.parts.burst(p, Ramp::Fire, 40, 120.0, 0.8);
         }
         self.snd(Sfx::Hurt);
+        if self.hull > 3 {
+            self.saved_by(Guard::Hulls, 1.0);
+        }
         self.hull -= 1;
+        self.scared();
+        self.run.tally.lost += 1;
         self.run.clean = 0.0;
         self.calm_down(2.0);
         self.end_hunt();
@@ -3248,6 +3512,7 @@ impl Game {
 
     fn graze(&mut self, pos: Vec2) {
         self.run.grazes += 1;
+        self.test_step(crate::balanza::Test::Graze);
         self.charge_ult(0.006);
         self.run.mind.feel(0.05);
         self.charge_pulse(0.04 * self.run.resonance);
@@ -3407,8 +3672,7 @@ impl Game {
             let ctx = Ctx {
                 player: self.player,
                 bounds: b,
-                rate: (if self.run.modi == Modifier::Fury { 1.3 } else { 1.0 })
-                    * (0.8 + 0.07 * self.run.depth() + 0.2 * self.run.lap as f32),
+                rate: (if self.run.modi == Modifier::Fury { 1.3 } else { 1.0 }) * (0.8 + 0.07 * self.run.late(0.5)),
             };
             let mut out = std::mem::take(&mut self.boss_out);
             if self.staging() {
@@ -3421,7 +3685,7 @@ impl Game {
             } else {
                 // con la alerta alta, el jefe también se apura
                 boss.update(
-                    dt * (1.0 + 0.16 * self.run.swagger() + 0.22 * self.frenzy()),
+                    dt * (1.0 + 0.16 * self.run.push() + 0.22 * self.frenzy()),
                     &ctx,
                     &mut out,
                 );
@@ -3536,7 +3800,8 @@ impl Game {
             .filter(|f| f.ship.active() && !f.ship.dead && f.ship.solid() && !self.rift.friendly(f.team))
             .map(|f| f.ship.pos)
             .collect();
-        if let Some(b) = self.boss.as_ref().filter(|_| !self.staging()) {
+        // (a un títere no hay que pegarle: a sus arterias)
+        if let Some(b) = self.boss.as_ref().filter(|_| !self.staging() && self.heart().is_none()) {
             b.targets(&mut v);
         }
         v.extend(self.meteors.iter().map(|m| m.pos));
@@ -3645,8 +3910,8 @@ impl Game {
             return;
         }
         self.spawn_t -= dt;
-        if self.events.iter().any(|e| e.kind == Ev::Vista) {
-            // en el mirador nadie molesta
+        if self.events.iter().any(|e| e.kind == Ev::Vista) || self.balanza.scene.is_some() {
+            // en el mirador nadie molesta, y mientras pesa tampoco
             self.spawn_t = self.spawn_t.max(1.5);
             return;
         }
@@ -3666,9 +3931,9 @@ impl Game {
         let busy = !self.events.is_empty();
         // el director: si vas sobrado manda más seguido; si te está costando, da aire
         let slack = self.target() - self.run.mind.tension;
-        let pace = (1.0 - 0.55 * slack).clamp(0.72, 1.45) * self.run.horde * (1.0 - 0.32 * self.run.swagger());
+        let pace = (1.0 - 0.55 * slack).clamp(0.72, 1.45) * self.run.horde * (1.0 - 0.32 * self.run.push());
         self.spawn_t = (4.3 - 0.42 * d).max(1.5) * if busy { 1.7 } else { 1.0 } * pace;
-        let cap = 12 + (d * 1.5 + self.run.alert) as usize;
+        let cap = 12 + (d * 1.5 + self.run.alert + 4.0 * self.run.file.press) as usize;
         if self.foes.len() >= cap {
             return;
         }
@@ -3692,16 +3957,16 @@ impl Game {
         let kin = if self.run.lin.alive.is_empty() {
             0.0
         } else {
-            3.4 + 0.5 * self.run.depth()
+            3.4 + 0.5 * self.run.deep()
         };
         let mut table: [(Formation, f32); 15] = [
             (Kin, kin),
             (Snake, 2.0 + z(&[Zone::Coral], 1.5)),
             (Vee, 2.0 + z(&[Zone::Rust, Zone::Station], 1.0)),
             (Pincer, 1.5 + z(&[Zone::Crystal, Zone::Corona], 1.5)),
-            (Turret, 1.2 + 0.25 * self.run.depth() + z(&[Zone::Station], 1.0)),
+            (Turret, 1.2 + 0.25 * self.run.deep() + z(&[Zone::Station], 1.0)),
             (Swarm, 1.0 + z(&[Zone::Corona, Zone::Coral], 1.0)),
-            (Carrier, 0.8 + 0.2 * self.run.depth()),
+            (Carrier, 0.8 + 0.2 * self.run.deep()),
             (
                 Guard(Class::Lancer),
                 if k >= 2 { 1.2 } else { 0.0 } + z(&[Zone::Station, Zone::Crystal], 1.8),
@@ -4009,8 +4274,7 @@ impl Game {
         let b = self.bounds;
         let eye = self.heart().map_or(b * vec2(0.74, 0.5), |h| h.eye(b));
         let player = self.player;
-        let fire_rate =
-            (0.34 + 0.11 * self.run.depth() + 0.3 * self.run.lap.min(6) as f32) * (1.0 + 0.55 * self.run.swagger());
+        let fire_rate = (0.34 + 0.11 * self.run.late(0.5)) * (1.0 + 0.55 * self.run.push());
         let bs = self.bspeed();
         let mut shots = Vec::new();
         let mut spawns = Vec::new();
@@ -4050,7 +4314,7 @@ impl Game {
         // los que pelean por ti no te apuntan ni te estorban
         let ally = [1u8, 2].into_iter().find(|t| self.rift.friendly(*t)).unwrap_or(0);
         let flag = self.rift.war.flag.as_ref().map(|f| f.pos);
-        let hurry = 1.0 + 0.32 * self.run.swagger() + 0.35 * self.frenzy();
+        let hurry = 1.0 + 0.32 * self.run.push() + 0.35 * self.frenzy();
         for (fi, f) in self.foes.iter_mut().enumerate() {
             let friend = f.team != 0 && f.team == ally;
             // con la alerta alta, las naves vuelan y disparan con más prisa
@@ -4422,7 +4686,7 @@ impl Game {
         }
         // con la alerta alta, cualquier torreta puede adelantarse
         // (y desde que cierra la página de a dónde vas, todas un poco más)
-        let read = self.run.file.has(crate::expediente::Page::Reflex) as u8 as f32;
+        let read = self.run.file.knows(crate::expediente::Page::Reflex) as u8 as f32;
         let guess = 0.09 * (self.run.alert - 1.5).max(0.0) + 0.16 * read;
         let burst = 0.17 * (self.run.alert - 1.0).max(0.0);
         for (p, v, k, team, gene) in shots {
@@ -5437,14 +5701,18 @@ impl Game {
         if self.temp(Boost::Mirror) {
             let aim = self.aim;
             let mut back = Vec::new();
-            self.ebullets.retain(|e| {
+            let front = |e: &EBullet| {
                 let d = rot(e.pos - p, -aim);
-                if d.length() < 15.0 && d.x > -3.0 {
+                d.length() < 15.0 && d.x > -3.0
+            };
+            let close = self.ebullets.iter().filter(|e| front(e) && self.was_coming(e)).count();
+            self.saved_by(Guard::Caps, 0.34 * close.min(3) as f32);
+            self.ebullets.retain(|e| {
+                let gone = front(e);
+                if gone {
                     back.push(e.pos);
-                    false
-                } else {
-                    true
                 }
+                !gone
             });
             if !back.is_empty() {
                 self.snd(Sfx::Reflect);
@@ -5465,6 +5733,12 @@ impl Game {
         // ÓRBITA: los escudos que giran deshacen las balas que tocan
         let orbs = self.orbitals();
         if !orbs.is_empty() {
+            let close = self
+                .ebullets
+                .iter()
+                .filter(|e| orbs.iter().any(|o| o.distance(e.pos) < 3.5 + e.kind.radius()) && self.was_coming(e))
+                .count();
+            self.saved_by(Guard::Orbit, 0.34 * close.min(3) as f32);
             let mut blocked = Vec::new();
             self.ebullets.retain_mut(|e| {
                 let Some(o) = orbs.iter().find(|o| o.distance(e.pos) < 3.5 + e.kind.radius()) else {
@@ -5498,8 +5772,10 @@ impl Game {
         let ghost = self.temp(Boost::Ghost);
         let ally = self.rift.war.ally;
         let ally = if self.rift.friendly(ally) { ally } else { 0 };
+        let mut phased = false;
         for e in self.ebullets.iter_mut().filter(|e| ally == 0 || e.team != ally) {
             let d = e.pos.distance(p);
+            phased |= ghost && d < hit + e.kind.radius() * 0.6;
             if !ghost && d < hit + e.kind.radius() * 0.6 {
                 self.coraza.sharp |= e.drill;
                 hurt = Some(match e.kind {
@@ -5514,6 +5790,9 @@ impl Game {
                 grazes.push(e.pos);
                 self.run.lin.credit(e.gene, 0, 1, 0.0);
             }
+        }
+        if phased {
+            self.phased();
         }
         for g in grazes {
             self.graze(g);
@@ -5613,6 +5892,15 @@ impl Game {
     }
 
     fn strike_at(&mut self, p: Vec2, r: f32, dmg: f32, vel: Vec2) -> bool {
+        let big = self.boss.is_some() || self.titan.is_some();
+        let hit = self.strike(p, r, dmg, vel);
+        if hit && big {
+            self.tink(p);
+        }
+        hit
+    }
+
+    fn strike(&mut self, p: Vec2, r: f32, dmg: f32, vel: Vec2) -> bool {
         for fi in 0..self.foes.len() {
             let s = &self.foes[fi].ship;
             let team = self.foes[fi].team;
@@ -5629,7 +5917,11 @@ impl Game {
         if self.rift_hit(p, r, dmg, vel) || self.titan_hit(p, r, dmg) {
             return true;
         }
-        let boss = if self.staging() { None } else { self.boss.take() };
+        let boss = if self.staging() || self.debut() {
+            None
+        } else {
+            self.boss.take()
+        };
         if let Some(mut boss) = boss {
             let mut out = std::mem::take(&mut self.boss_out);
             // por fuerte que vengas, la pelea alcanza a suceder (tu definitiva sí pega completa)
@@ -5808,6 +6100,12 @@ impl Game {
 
     /// Recoger una ventaja temporal. Tomar otra igual alarga el tiempo.
     pub fn collect(&mut self, b: Boost) {
+        if self.barred(if b == Boost::Repair { Guard::Mend } else { Guard::Caps }) {
+            // bajo candado: solo paga
+            self.add_score(200, self.player + vec2(0.0, -12.0), true);
+            return;
+        }
+        self.run.tally.caps += 1;
         let at = self.player + vec2(0.0, -12.0);
         self.parts.ring(self.player, b.ramp(), 28, 90.0, 0.4);
         self.flash_light(self.player, ramp_rgb(b.ramp()), 80.0, 1.6, 0.3);
@@ -5817,6 +6115,7 @@ impl Game {
             self.run.tally.heals += 1;
             if self.hull < self.hull_max {
                 self.hull += 1;
+                self.saved_by(Guard::Mend, 1.0);
                 self.float_text(at, "+1 CASCO", b.ramp());
             } else {
                 self.add_score(500, at, true);
@@ -5863,7 +6162,10 @@ impl Game {
         if self.half().is_some() {
             return crate::mitad::LEAST;
         }
-        let secs = if self.run.boss.kind == BossKind::Maw {
+        let secs = if matches!(self.run.boss.kind, BossKind::Last(_)) {
+            // el de siempre, antes de levantarse entero
+            9.0
+        } else if self.run.boss.kind == BossKind::Maw {
             MAW_PACE
         } else {
             BOSS_PACE
@@ -5873,17 +6175,22 @@ impl Game {
     }
 
     /// Un jefe no puede durar para siempre: pasado un minuto, cada vez aguanta menos.
+    /// Y su coraza cuenta para todo.
     pub fn fatigue(&self) -> f32 {
         if self.stage == Stage::Boss {
             // con los titanes la pelea es más larga
             let from = if self.titan.is_some() { 85.0 } else { 50.0 };
-            1.0 + ((self.stage_t - from) / 22.0).max(0.0)
+            (1.0 + ((self.stage_t - from) / 22.0).max(0.0)) * self.dread()
         } else {
             1.0
         }
     }
 
     pub fn foe_hit(&mut self, fi: usize, p: Vec2, dmg: f32, vel: Vec2) -> bool {
+        if self.foes[fi].role == Role::Forged && self.debut() {
+            // todavía se está presentando
+            return false;
+        }
         let dmg = match self.foes[fi].role {
             Role::Forged | Role::Final => dmg * self.fatigue(),
             _ => dmg,
@@ -6062,6 +6369,9 @@ impl Game {
             }
         }
         if killed {
+            if self.foes[fi].ship.pos.distance(self.player) < crate::balanza::NEAR {
+                self.test_step(crate::balanza::Test::Near);
+            }
             if self.foes[fi].study.page.take().is_some() {
                 self.blinded(self.foes[fi].ship.pos);
             }
@@ -6293,7 +6603,11 @@ impl Game {
             }
         }
         // jefe: daño en cada blanco que toca el anillo
-        let boss = if self.staging() { None } else { self.boss.take() };
+        let boss = if self.staging() || self.debut() {
+            None
+        } else {
+            self.boss.take()
+        };
         if let Some(mut boss) = boss {
             let mut t = Vec::new();
             boss.targets(&mut t);
@@ -6397,6 +6711,11 @@ impl Game {
         if self.titan.as_mut().is_some_and(|t| t.debug_end()) {
             return;
         }
+        if self.last_boss().is_some() {
+            // cae el de siempre
+            self.boss = None;
+            return;
+        }
         if self.mode == Mode::Play && self.stage == Stage::Boss {
             // en el Corazón, primero cae el cuerpo y después el eco
             if let Some(i) = self
@@ -6484,7 +6803,79 @@ impl Game {
         self.enter_zone(Route {
             zone: z,
             modi: Modifier::Loot,
-            boss: plan(z, 3, std::env::var("PULSO_MARTILLO").is_ok()),
+            boss: plan(z, 3, std::env::var("PULSO_MARTILLO").is_ok(), self.run.lap),
+        });
+    }
+
+    /// Solo con PULSO_DEBUG: como se llega al Corazón jugando normal (medido en partidas enteras): unas
+    /// treinta tarjetas y los poderes de cuatro jefes.
+    pub fn debug_usual(&mut self, lap: u32) {
+        self.start();
+        self.run.lap = lap;
+        self.run.cleared = 8 + 6 * lap;
+        self.run.visited = vec![
+            Zone::Rust,
+            Zone::Station,
+            Zone::Crystal,
+            Zone::Corona,
+            Zone::Sea,
+            Zone::City,
+            Zone::Eden,
+            Zone::Nova,
+        ];
+        let many = std::env::var("PULSO_TARJETAS").ok().and_then(|n| n.parse().ok());
+        for _ in 0..many.unwrap_or(30) + 9 * lap {
+            if let Some(u) = offer(&self.run.taken, 3, 0.3).first().copied() {
+                self.apply_upgrade(u);
+            }
+        }
+        use crate::definitivas::Ult;
+        for (u, n) in [(Ult::Army, 2), (Ult::Hydra, 1), (Ult::Nova, 1), (Ult::Glare, 1)] {
+            self.run.keep_power(u, n);
+        }
+        self.run.ult_charge = 0.5;
+        self.hull = self.hull_max;
+        self.mode = Mode::Play;
+        self.enter_zone(Route {
+            zone: Zone::Heart,
+            modi: Modifier::Fury,
+            boss: plan(Zone::Heart, self.run.cleared, false, 0),
+        });
+    }
+
+    /// Solo con PULSO_DEBUG: la partida de quien ya lo tiene todo, calcada de una captura de verdad: 48
+    /// tarjetas, seis cascos, DESVELADA y TUS OTRAS VERSIONES al máximo. `lap` es la vuelta.
+    pub fn debug_full(&mut self, z: Zone, lap: u32) {
+        self.start();
+        self.run.lap = lap;
+        self.run.cleared = 8 + 9 * lap;
+        self.run.visited = if z == Zone::Heart {
+            OLD.iter().copied().chain([Zone::Sea, Zone::City, Zone::Nova]).collect()
+        } else {
+            vec![Zone::Rust, Zone::Coral]
+        };
+        for u in crate::mejoras::ALL_UPGRADES {
+            let n = if u == Upgrade::Hull { 0 } else { u.max() };
+            for _ in 0..n {
+                self.apply_upgrade(u);
+            }
+        }
+        self.apply_upgrade(Upgrade::Regression);
+        use crate::mejoras::{Bane, Boon};
+        self.apply_upgrade(Upgrade::Pact(Boon::Haste, Bane::Horde));
+        self.apply_upgrade(Upgrade::Pact(Boon::Haste, Bane::Swift));
+        self.apply_upgrade(Upgrade::Pact(Boon::Fury, Bane::Eyes));
+        self.hull = crate::coraza::HULL_TOP;
+        self.hull_max = crate::coraza::HULL_TOP;
+        self.run.keep_power(crate::definitivas::Ult::Army, 5);
+        self.run.ult_charge = 0.9;
+        self.run.sparks = 3490;
+        self.run.form = crate::flota::Form::Night;
+        self.mode = Mode::Play;
+        self.enter_zone(Route {
+            zone: z,
+            modi: Modifier::Calm,
+            boss: plan(z, 3, false, self.run.lap),
         });
     }
 
@@ -6493,7 +6884,7 @@ impl Game {
         self.enter_zone(Route {
             zone: z,
             modi: Modifier::Calm,
-            boss: plan(z, 0, false),
+            boss: plan(z, 0, false, self.run.lap),
         });
     }
 
@@ -6505,7 +6896,7 @@ impl Game {
         self.enter_zone(Route {
             zone: z,
             modi: Modifier::Calm,
-            boss: plan(z, 2, false),
+            boss: plan(z, 2, false, self.run.lap),
         });
         self.schedule.clear();
     }

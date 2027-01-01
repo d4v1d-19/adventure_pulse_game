@@ -14,6 +14,7 @@ use crate::grieta::RiftBar;
 use crate::hidra::Hydra;
 use crate::juego::*;
 use crate::prisma::Prisma;
+use crate::ultimos::{Body, Phase, Ultimo};
 use crate::zonas::Zone;
 use macroquad::prelude::*;
 
@@ -28,6 +29,8 @@ pub enum Titan {
     Gea(Gea),
     Prism(Prisma),
     Heart(Box<Corazon>),
+    /// Uno de los definitivos (`ultimos.rs`).
+    Last(Box<Ultimo>),
 }
 
 impl Titan {
@@ -38,6 +41,7 @@ impl Titan {
             Titan::Gea(g) => g.rescale(k),
             Titan::Prism(p) => p.rescale(k),
             Titan::Heart(h) => h.rescale(k),
+            Titan::Last(u) => u.rescale(k),
         }
     }
 
@@ -48,6 +52,7 @@ impl Titan {
             Titan::Gea(g) => g.dead(),
             Titan::Prism(p) => p.dead(),
             Titan::Heart(h) => h.dead(),
+            Titan::Last(u) => u.gone,
         }
     }
 
@@ -66,6 +71,9 @@ impl Titan {
             // su cuerpo se tumba como el de cualquier nave
             Titan::Heart(h) if h.step == crate::corazon::Step::Guard => return false,
             Titan::Heart(h) => h.debug_end(),
+            // el de siempre se tumba como cualquiera
+            Titan::Last(u) if u.stage == Phase::Old => return false,
+            Titan::Last(u) => u.debug_end(),
         }
         true
     }
@@ -97,7 +105,7 @@ impl Game {
     pub fn update_titan(&mut self, dt: f32) {
         let Some(mut t) = self.titan.take() else { return };
         // si te toca al principio de la vuelta, se mueve con más calma
-        let calm = if matches!(*t, Titan::Heart(_) | Titan::Prism(_)) {
+        let calm = if matches!(*t, Titan::Heart(_) | Titan::Prism(_) | Titan::Last(_)) {
             1.0
         } else {
             (0.76 + 0.08 * self.run.climb()).min(1.0)
@@ -110,6 +118,7 @@ impl Game {
             Titan::Gea(g) => self.update_gea(g, dt),
             Titan::Prism(p) => self.update_prisma(p, dt),
             Titan::Heart(h) => self.update_heart(h, dt),
+            Titan::Last(u) => self.update_last(u, dt),
         }
         self.titan_lanes = std::mem::take(&mut self.lanes);
         self.titan = Some(t);
@@ -117,6 +126,9 @@ impl Game {
 
     /// ¿La bala se quedó en él?
     pub fn titan_hit(&mut self, p: Vec2, r: f32, dmg: f32) -> bool {
+        if self.debut() {
+            return false;
+        }
         let Some(mut t) = self.titan.take() else {
             return false;
         };
@@ -132,12 +144,16 @@ impl Game {
             Titan::Gea(g) => self.gea_hit(g, p, r, dmg),
             Titan::Prism(z) => self.prisma_hit(z, p, r, dmg),
             Titan::Heart(h) => self.heart_hit(h, p, r, dmg),
+            Titan::Last(u) => self.last_hit(u, p, r, dmg),
         };
         self.titan = Some(t);
         hit
     }
 
     pub fn titan_pulse(&mut self, c: Vec2, r0: f32, r1: f32) {
+        if self.debut() {
+            return;
+        }
         let Some(mut t) = self.titan.take() else { return };
         match &mut *t {
             Titan::Hydra(h) => self.hydra_pulse(h, c, r0, r1),
@@ -145,6 +161,7 @@ impl Game {
             Titan::Gea(g) => self.gea_pulse(g, c, r0, r1),
             Titan::Prism(p) => self.prisma_pulse(p, c, r0, r1),
             Titan::Heart(h) => self.heart_pulse(h, c, r0, r1),
+            Titan::Last(u) => self.last_pulse(u, c, r0, r1),
         }
         self.titan = Some(t);
     }
@@ -153,6 +170,9 @@ impl Game {
     pub fn titan_blast(&mut self, p: Vec2, r: f32) {
         if self.rift.is(crate::grieta::World::Duel) {
             self.duel_blast(p, r);
+        }
+        if self.debut() {
+            return;
         }
         let Some(mut t) = self.titan.take() else { return };
         match &mut *t {
@@ -170,8 +190,28 @@ impl Game {
                 let dmg = 0.8 * self.run.arms.rate();
                 self.heart_hit(h, p, r * 0.6, dmg);
             }
+            Titan::Last(u) => {
+                let dmg = 0.8 * self.run.arms.rate();
+                self.last_hit(u, p, r * 0.6, dmg);
+            }
         }
         self.titan = Some(t);
+    }
+
+    /// Quien pelea al frente: el jefe, o al que llamó el Corazón.
+    pub fn front(&self) -> Option<&Titan> {
+        match self.titan.as_deref() {
+            Some(Titan::Heart(h)) if h.called.is_some() => h.called.as_ref().and_then(|c| c.titan.as_deref()),
+            t => t,
+        }
+    }
+
+    /// El Prisma, si anda en la pelea.
+    pub fn prism(&self) -> Option<&Prisma> {
+        match self.front() {
+            Some(Titan::Prism(z)) => Some(z),
+            _ => None,
+        }
     }
 
     pub fn titan_touch(&self, p: Vec2) -> Option<Blow> {
@@ -181,15 +221,20 @@ impl Game {
             Titan::Gea(g) => g.touch(p, self.bounds),
             Titan::Prism(z) => z.touch(p),
             Titan::Heart(h) => h.touch(p, self.bounds),
+            Titan::Last(u) => u.touch(p, self.bounds),
         }
     }
 
     /// Qué tan lejos está `p` del cuerpo del titán dentro de `t` segundos (para el piloto).
     pub fn titan_gap(&self, p: Vec2, t: f32) -> f32 {
-        if let Some(Titan::Dragon(d)) = self.titan.as_deref() {
+        if let Some(Titan::Dragon(d)) = self.front() {
             return d.gap(p, t);
         }
         if self.titan.is_none() {
+            return f32::MAX;
+        }
+        if self.last_boss().is_some() {
+            // su campo lo mide `risk`
             return f32::MAX;
         }
         if self.titan_touch(p).is_some() {
@@ -213,6 +258,7 @@ impl Game {
             Some(Titan::Gea(g)) => g.targets(v, self.bounds),
             Some(Titan::Prism(p)) => p.targets(v),
             Some(Titan::Heart(h)) => h.targets(v, self.bounds),
+            Some(Titan::Last(u)) => u.targets(v),
             None => {}
         }
     }
@@ -220,6 +266,7 @@ impl Game {
     pub fn titan_bar(&self) -> Option<RiftBar> {
         let (fill, sub) = match self.titan.as_deref()? {
             Titan::Heart(h) => return self.heart_bar(h),
+            Titan::Last(u) => return Some(self.last_bar(u)),
             Titan::Hydra(h) => h.bar(),
             Titan::Dragon(d) => d.bar(),
             Titan::Gea(g) => g.bar(),
@@ -239,6 +286,9 @@ impl Game {
     }
 
     fn heart_bar(&self, h: &Corazon) -> Option<RiftBar> {
+        if let Some(b) = self.called_bar(h) {
+            return Some(b);
+        }
         let (name, fill, sub) = h.bar();
         // mientras es un cuerpo, cuenta lo que le queda de cuerpo
         let (fill, sub) = match self.final_foe() {
@@ -264,14 +314,25 @@ impl Game {
     }
 
     pub fn draw_titan(&self, atlas: &Atlas, mats: &Mats) {
-        match self.titan.as_deref() {
-            Some(Titan::Hydra(h)) => self.draw_hydra(h, mats),
-            Some(Titan::Dragon(d)) => self.draw_dragon(d, mats),
-            Some(Titan::Gea(g)) => self.draw_gea(g, atlas, mats),
-            Some(Titan::Prism(p)) => self.draw_prisma(p, mats),
-            // va detrás de las naves: `draw_heart_back`
-            Some(Titan::Heart(_)) => {}
-            None => {}
+        if let Some(t) = self.titan.as_deref() {
+            self.draw_one(t, atlas, mats);
+        }
+    }
+
+    pub fn draw_one(&self, t: &Titan, atlas: &Atlas, mats: &Mats) {
+        match t {
+            Titan::Hydra(h) => self.draw_hydra(h, mats),
+            Titan::Dragon(d) => self.draw_dragon(d, mats),
+            Titan::Gea(g) => self.draw_gea(g, atlas, mats),
+            Titan::Prism(p) => self.draw_prisma(p, mats),
+            // él va detrás de las naves (`draw_heart_back`); lo que trajo, enfrente
+            Titan::Heart(h) => self.draw_called(h, atlas, mats),
+            Titan::Last(u) => match &u.body {
+                Body::Choir(c) => self.draw_choir(u, c, mats),
+                Body::Puzzle(c) => self.draw_puzzle_body(u, c, mats),
+                // el túnel también va detrás de todo
+                _ => {}
+            },
         }
     }
 
@@ -331,6 +392,12 @@ impl Game {
     pub fn draw_heart_back(&self, mats: &Mats) {
         if let Some(Titan::Heart(h)) = self.titan.as_deref() {
             self.draw_heart(h, mats);
+            self.draw_door(h, mats);
+        }
+        if let Some(u) = self.last_boss() {
+            if let Body::Tunnel(c) = &u.body {
+                self.draw_tunnel(u, c, mats);
+            }
         }
     }
 
@@ -346,20 +413,40 @@ impl Game {
         self.heart().and_then(|h| h.mirror.as_ref()).map(|m| m.x)
     }
 
+    /// ¿Se está presentando (o volviendo a levantarse)? Mientras tanto nadie le pega.
+    pub fn titan_debut(&self) -> bool {
+        match self.titan.as_deref() {
+            Some(Titan::Prism(p)) => p.debut(),
+            Some(Titan::Gea(g)) => g.debut(),
+            Some(Titan::Dragon(d)) => d.debut(),
+            Some(Titan::Last(u)) => u.debut(),
+            _ => false,
+        }
+    }
+
     /// Una escena tranquila: nadie dispara y no hay marcador.
     pub fn titan_hush(&self) -> bool {
         match self.titan.as_deref() {
             Some(Titan::Prism(p)) => p.hush(),
             Some(Titan::Heart(h)) => h.hush(),
+            Some(Titan::Last(u)) => u.hush(),
             _ => false,
         }
     }
 
     /// Cuánta luz del lugar queda (el Prisma se la guarda antes de disparar).
     pub fn titan_dim(&self) -> f32 {
-        match self.titan.as_deref() {
+        match self.front() {
             Some(Titan::Prism(p)) => p.dim(),
+            Some(Titan::Last(u)) => u.dim(),
             _ => 1.0,
+        }
+    }
+
+    pub fn last_boss(&self) -> Option<&Ultimo> {
+        match self.front() {
+            Some(Titan::Last(u)) => Some(u),
+            _ => None,
         }
     }
 
@@ -370,6 +457,7 @@ impl Game {
             Some(Titan::Gea(g)) => g.lights(v, self.bounds),
             Some(Titan::Prism(p)) => p.lights(v, self.bounds),
             Some(Titan::Heart(h)) => h.lights(v, self.bounds),
+            Some(Titan::Last(u)) => u.lights(v, self.bounds),
             None => {}
         }
     }

@@ -28,6 +28,25 @@ HOW TO PLAY
   down before they leave and you get it back.
 - The Hunt: with plenty of armor, when your shield breaks everyone goes for you for ten seconds. If
   nothing hits you, the shield comes back right away.
+- NEW IN 6.0
+  EVERY BOSS BEFORE THE HEART. The first lap goes through all eleven places, in any order, and each
+  one has its own boss. The Heart's door has eleven seals: each boss you beat breaks one. Two extra
+  bosses show up as a second fight after the local boss, in two scenarios of the lap.
+  NO ONE HITS A BOSS WHILE IT IS MAKING ITS ENTRANCE: your ship holds fire and it takes no damage.
+  READS YOU is now how much of your file the Heart has. It reaches 100% at the end of the trip. If
+  it falls behind because you are hard to read, THE HEART SQUEEZES: everything gets harder until it
+  catches up.
+  EVERY BOSS FEARS ONE POWER. Powers stay with you and you switch them with the small button next to the power. THE SCALE: the Heart
+  weighs what saves you most and takes it away for a while. THE HEART SUMMONS the bosses you beat,
+  corrupted and moved by three arteries: cut them and the boss owes you one. After the Heart, three
+  bosses return in their ULTIMATE form, next to the Ultimate Prism.
+  THE DEBT OF THE SHIPS. Each ship from another reality is the only one guarding its own. Fly the
+  same one for a whole scenario and it counts a round (the small squares next to its name). Our
+  reality starts to rip: rips swallow bullets and burn whoever touches them, enemies too. After the
+  third round in a row its reality calls you: you go there with that ship and sew six rips shut by
+  staying on each one. Do it and the ship stays with you, debt paid. Fall there and that reality
+  goes dark: the ship is gone for the rest of the run. Switching ships between scenarios lowers the
+  count. Yours and ECLIPSE owe nothing.
 - EIGHT SHIPS. When the YOUR OTHER SELVES ultimate ends, you pick which reality's ship you keep
   flying, every time you use it. Each one fights its own way. The big ones are easier to hit, but
   they give you something in return.
@@ -48,7 +67,7 @@ Each player on their own device: two iPhones, two computers, or one of each.
 3. When you see each other, both of you tap LET'S GO!
 If you do not find each other, tap WITH A CODE and read out your four letters. Guest networks keep
 devices apart: share the internet from a phone instead. Nobody around? WITH A ROBOT lets you try it
-with an automatic partner. Both devices need the same version of the game (5.2).
+with an automatic partner. Both devices need the same version of the game (6.0).
 
 Each of you flies on your own screen, but what happens on one changes the other:
 - What gets past you falls on your partner: ships that leave on your left enter their screen.

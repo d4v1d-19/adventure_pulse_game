@@ -13,6 +13,8 @@ lo que haces. Sale en español si el aparato está en español, y en inglés en 
 | ![El Prisma rompe el cielo](capturas/prisma.jpg) | ![El Corazón](capturas/corazon.jpg) |
 | ![Eliges con cuál de tus naves sigues](capturas/naves.jpg) | ![ECLIPSE y su agujero negro](capturas/eclipse.jpg) |
 | ![El Corazón quiere ver si eres tan bueno sin poderes cósmicos](capturas/juicio.jpg) | ![Tu reverso, en la nave que te quitó](capturas/reverso.jpg) |
+| ![Once sellos: un jefe por lugar antes del Corazón](capturas/sellos.jpg) | ![El Corazón trae de vuelta a la Hidra, corrupta](capturas/titere.jpg) |
+| ![La realidad de una nave te llama](capturas/llamada.jpg) | ![Cosiendo las fallas de la Realidad A4](capturas/rescate.jpg) |
 
 ## Cómo jugarlo
 
@@ -55,6 +57,7 @@ el compañero automático (CON UN ROBOT).
 | Disparar | Dispara sola | Dispara sola |
 | Pulso (con la barra llena) | Segundo dedo o botón PULSO | Espacio o clic derecho |
 | Definitiva (con el círculo lleno) | Su icono, abajo a la derecha | E |
+| Cambiar de poder | El botón chico de al lado | C |
 | Elegir tarjeta | Tócala | Clic o 1, 2, 3 |
 | Elegir nave | Tócala dos veces, o NO CAMBIAR | Flechas y Enter, o Esc |
 | Volver a tu nave | En la pausa | V |
@@ -88,8 +91,10 @@ en 0,7 segundos y qué te cuesta más. Empieza de cero en cada partida y se nota
 **El expediente** (`src/expediente.rs`). Lo que el Corazón sabe de ti son ocho páginas (cómo
 esquivas, tu rincón, tu arma, lo que te pega, tu Pulso, tu definitiva, tus tarjetas y a dónde vas) y
 cada una se llena con algo medido en esa partida. Se ven junto a «TE LEE», en la pausa y al elegir
-ruta. Cuando cierra una página, algunas naves ya nacen sabiéndola. Con las ocho se abre el Corazón:
-nunca antes del séptimo escenario ni después del noveno.
+ruta. Cuando cierra una página, algunas naves ya nacen sabiéndola. «TE LEE» es cuánto del expediente
+tiene ya: llega a 100% al final del viaje, y con eso y los sellos rotos se abre el Corazón. Si se va
+quedando atrás porque no te dejas leer, **aprieta**: las naves disparan más y llegan más seguido, los
+escaneos van más rápido y la página más vacía se le va llenando sola, hasta que te alcanza.
 
 - Las naves medianas y grandes vuelan con el **núcleo cerrado** mientras conserven más de la mitad
   de sus piezas. Lo que le pegues al núcleo se lo come el brazo que lo tapa.
@@ -99,6 +104,8 @@ nunca antes del séptimo escenario ni después del noveno.
 - Los jefes hechos de piezas se **rehacen** una vez, a medio núcleo, contra lo que más usas.
 - Todo jefe tiene un ritmo: por fuerte que vengas, la pelea alcanza a suceder. Una definitiva
   sola le quita completo hasta un tercio de la vida.
+- Mientras un jefe **se presenta** (su entrada, su nombre y un momento más) tu nave no dispara y a
+  él no le entra nada: empieza entero.
 
 **Tanto casco** (`src/coraza.rs`). Con cascos de sobra y escudo, el Corazón contesta: balas doradas
 y lanzas doradas que rompen el escudo y además pegan, ladrones que te arrancan un casco con una garra
@@ -119,12 +126,12 @@ de a dos. Ningún acontecimiento se repite en una partida hasta que salieron tod
 COLOSO: su núcleo muestra tu propia partida en vivo. Rómpelo, entra, y adentro hay otra nave
 con otro nivel. Al fondo está la SEMILLA (tarjeta REGRESIÓN). La salida es un solo zoom.
 
-**Escenarios inventados** (`src/mundo.rs`). Desde el quinto, una ruta lleva a un lugar con
+**Escenarios inventados** (`src/mundo.rs`). Desde el sexto, una ruta lleva a un lugar con
 terreno, colores, nombre, música y jefe generados, y con los eventos que más te cuestan.
 
 **Lugares que se abren más adelante.** La supernova y el agujero negro nunca salen de primeros:
 en las primeras rutas de cada vuelta se ve una carta con candado. La supernova se abre al vencer
-tres escenarios y el agujero negro al vencer cinco; desde ahí siguen en la mesa hasta que vayas.
+cuatro escenarios y el agujero negro al vencer siete; desde ahí siguen en la mesa hasta que vayas.
 
 - *Supernova* (`src/nova.rs`, `src/pulsar.rs`). Bajas por las capas de una estrella que se está
   muriendo, de hidrógeno a hierro, cada una más corta que la anterior. El hierro no arde: todo
@@ -204,6 +211,14 @@ sigues volando, y así cada vez que la usas. Cambiar es opcional, y siempre pued
 | Neón | rayos que atraviesan y doblan en esquina | al moverte pintas un muro que para balas | quieta no tiene muro |
 | **Eclipse** | doble hélice de luz robada | su Pulso abre un agujero negro que dura hasta que lo cierras | el Corazón cuenta los segundos |
 
+**La deuda de las naves** (`src/deuda.rs`). Cada nave de otra realidad es la única que cuida la
+suya. Volar con la misma un escenario entero cuenta una ronda. Con una, nuestra realidad se rasga:
+se abren fallas que se tragan las balas de todos y queman a quien las toca, enemigos incluidos. Con
+dos, por ahí se cuelan naves de allá. A la tercera ya no hay ruta que elegir: su realidad te llama
+y vas con ella a coser seis fallas, parándote encima de cada una. Si lo logras queda en paz y ya no
+debe nada; si caes allá, o su mundo se deshace, esa realidad se apaga y la nave no vuelve en lo que
+queda de la partida. Cambiar de nave entre escenarios baja la cuenta.
+
 **La legendaria** (`src/eclipse.rs`). ECLIPSE es tu propia nave, la que cayó al agujero negro y sigue
 congelada en el borde, detenida por hilos de luz. Para sacarla hay que quedarse a su lado hasta que se
 revienten. Su Pulso abre un agujero negro que se traga balas, rocas y hasta la luz de los láseres; al
@@ -211,6 +226,16 @@ cerrarlo, todo sale de golpe. El Corazón, que es el dueño, suma cada segundo q
 pelear decide. Si pasaste de 90 segundos quiere ver si eres tan bueno sin poderes cósmicos: te la
 arranca y es tu reverso quien la vuela, con su propio agujero negro (se lo cierras con tu Pulso). Si
 supiste parar, te la deja.
+
+**Cada jefe le teme a un poder** (`src/poderes.rs`). Los poderes que ganas se quedan y se cambian
+(tecla C o el botón chico). Con el que le teme, al jefe se le cae la coraza; sin él se rehace y
+cuesta mucho más. **La balanza** (`src/balanza.rs`): el Corazón pesa lo que más te salva y te lo
+quita un rato.
+
+**El Corazón invoca** (`src/invoca.rs`). A media pelea abre un ojo en el cielo y trae a los jefes
+que venciste, corruptos y movidos por tres arterias: al cortarlas el jefe queda libre y te debe una
+(embiste al Corazón o te presta su poder). También llama a los definitivos. Y pelea según lo que
+traigas: con todas las tarjetas va más rápido, para que sea difícil con cualquier ventaja.
 
 **El final** (`src/corazon.rs`, `src/reverso.rs`, `src/copia.rs`). El Corazón es siempre el último
 jefe y es el único que te conoce:
@@ -285,8 +310,12 @@ cae todo lo que colgaba de ella. Las clases nuevas usan piezas con trabajo propi
 
 ## La travesía
 
-Eliges la ruta: al empezar y después de cada jefe se ofrecen dos escenarios, cada uno
+Eliges la ruta: al empezar y después de cada jefe se ofrecen hasta tres escenarios, cada uno
 con un trato (más eventos y dos mejoras, jefe furioso que repara el casco, botín doble...).
+
+**Los sellos** (`src/sellos.rs`). La primera vuelta pasa por los once lugares, en el orden que
+quieras: la puerta del Corazón tiene un sello por cada jefe, y nadie llega al final sin haberlos
+enfrentado a todos. En las vueltas que siguen son cuatro: los tres definitivos y el Prisma.
 
 | Escenario | Terreno | Eventos | Jefe |
 |---|---|---|---|
@@ -298,22 +327,27 @@ con un trato (más eventos y dos mejoras, jefe furioso que repara el casco, bot�
 | Océano de Talasa | mar abierto | marejadas, remolinos, peces voladores, tormenta y una ballena que ayuda si no le disparas | La Hidra |
 | Neópolis | una ciudad de noche | hora pico, reflectores, fuegos artificiales, se busca | El dragón de faroles |
 | Edén | un planeta vivo | géiseres, mariposas, plantas carnívoras, floración, el planeta respira | Gea: hay que entrar tres veces por la semilla |
-| Supernova (se abre al vencer tres) | las capas de una estrella y después su explosión | capas que se queman, núcleos que se fusionan, el colapso, ondas con huecos | El Púlsar, la Magnetar o las Gemelas |
-| Agujero negro (se abre al vencer cinco) | disco de gas y después un embudo hecho de los demás lugares | ondas que se cierran, grumos, una nave congelada, el tiempo hacia atrás | La Singularidad: mientras más chica, más caliente. Que no coma |
+| Supernova (se abre al vencer cuatro) | las capas de una estrella y después su explosión | capas que se queman, núcleos que se fusionan, el colapso, ondas con huecos | El Púlsar, la Magnetar o las Gemelas |
+| Agujero negro (se abre al vencer siete) | disco de gas y después un embudo hecho de los demás lugares | ondas que se cierran, grumos, una nave congelada, el tiempo hacia atrás | La Singularidad: mientras más chica, más caliente. Que no coma |
 | Corazón del Pulso | sus venas, por dentro | mezcla | El Corazón y tu reverso |
 
 Los eventos de la tabla son los propios de cada lugar, pero también se cuelan los de otros, se
-funden de a dos y se inventan. Y el jefe de la tabla puede llegar mutado, cosido a otro o ser
-reemplazado por uno forjado: la carta de la ruta dice cuál te espera.
+funden de a dos y se inventan. El jefe de la tabla siempre es el del lugar, cada vez con otra maña
+(doble, enjambre, gigante, con escolta...). En dos escenarios de la primera vuelta, cuando cae,
+llega un **segundo jefe**: el que de un golpe te acuesta el mundo y, más adelante, el que se arma con
+lo que dejaste tirado.
 
 Además pueden caer anomalías en cualquier escenario: un contrabandista que huye con
 botín, un agujero negro, una emboscada, lluvia de oro, dos bandos que pelean entre sí, una nave
 que pide ayuda, un mercader, un portal, un dado cósmico, tiempo roto y estrellas fugaces. No se
 repiten hasta que salieron todas. Y un **némesis**: un as
-enemigo con nombre propio que aparece en el tercer y cuarto escenario, escapa cuando
+enemigo con nombre propio que aparece por el tercer y el séptimo escenario, escapa cuando
 pierde la mitad de sus piezas y vuelve más fuerte, hasta el duelo final.
 
-Después del Corazón, la travesía vuelve a empezar una capa más afuera, más rápida y más dura.
+Después del Corazón, la travesía vuelve a empezar una capa más afuera, más rápida y más dura, y
+tres de los jefes de siempre vuelven **definitivos** (`src/ultimos.rs`, `src/sinfonia.rs`,
+`src/rompecabezas.rs`, `src/tunel.rs`): la Medusa dirige una sinfonía de luz, el Núcleo te encierra
+en un rompecabezas y la Excavadora te mete en su túnel.
 
 ## Sonido
 

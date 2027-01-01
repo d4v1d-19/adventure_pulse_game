@@ -603,6 +603,11 @@ impl Game {
         }
         gl_use_material(&mats.text_ui);
         let s = format!("LE QUEDA {}", SHELL[late].name);
+        let s = if txt.width(&s, 8) > r.w - 6.0 {
+            SHELL[late].name.to_string()
+        } else {
+            s
+        };
         let c = if (t * 2.5).fract() < 0.65 { pal(11) } else { pal(10) };
         txt.center(&s, (r.x + r.w * 0.5).round(), r.y + r.h - 5.0, 8, c);
         gl_use_material(&mats.ui);

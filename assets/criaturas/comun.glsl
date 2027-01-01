@@ -11,6 +11,8 @@ precision mediump float;
 #endif
 varying highp vec2 uv;
 varying lowp vec4 color;
+// el mismo `uv`, que lo podrido corre de lugar por rebanadas (ver `recorte.glsl`)
+vec2 here;
 // tamaño del cuadro (en píxeles del mundo) y dónde cae el cuerpo adentro
 uniform vec2 size;
 uniform vec2 org;

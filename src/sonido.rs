@@ -1123,7 +1123,7 @@ fn sheet(t: Track) -> Sheet {
             seed: 241,
             busy: 0.75,
         },
-        Track::World(World::Still) => Sheet {
+        Track::World(World::Still | World::Page) => Sheet {
             bpm: 60.0,
             root: 38,
             scale: MINOR,

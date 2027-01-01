@@ -13,9 +13,9 @@ macro_rules! beast {
     ($file:literal) => {
         concat!(
             include_str!("../assets/criaturas/comun.glsl"),
-            "#define main figura\n",
+            "#define main figura\n#define uv here\n",
             include_str!(concat!("../assets/criaturas/", $file, ".glsl")),
-            "\n#undef main\n",
+            "\n#undef main\n#undef uv\n",
             include_str!("../assets/criaturas/recorte.glsl")
         )
     };
@@ -70,6 +70,13 @@ pub struct Beasts {
     /// Para las entradas: la roca que revienta y la puerta que se abre.
     pub asteroid: Material,
     pub gate: Material,
+    /// Los definitivos: el campo de voces de la Medusa y el túnel de la Excavadora.
+    pub choir: Material,
+    pub tunnel: Material,
+    /// La balanza del Corazón.
+    pub scale: Material,
+    /// El ojo que abre en el cielo para sacar lo que llama.
+    pub door: Material,
     white: Texture2D,
     /// Roca y escamas talladas de una vez (`piel.png`): relieve, distancia a la orilla y número de
     /// cada laja. Los moldes solo guardan su número, así que hay que tenerla viva aquí.
@@ -84,6 +91,9 @@ pub struct Beasts {
     pub lens: Cell<Option<Vec3>>,
     /// La luz del lugar donde están: (color, cuánto pinta).
     pub air: Cell<Vec4>,
+    /// Lo podrido: (cuánto, latido, dibujo, sacudida). Lo que se dibuje mientras está puesto es del
+    /// Corazón (`invoca.rs`).
+    pub sick: Cell<Vec4>,
 }
 
 /// Una pose.
@@ -126,6 +136,7 @@ impl Beasts {
                     UniformDesc::new("clip", Float4),
                     UniformDesc::new("cut", Float2),
                     UniformDesc::new("air", Float4),
+                    UniformDesc::new("sick", Float4),
                     UniformDesc::new("p0", Float4),
                     UniformDesc::new("p1", Float4),
                     UniformDesc::new("p2", Float4),
@@ -176,12 +187,17 @@ impl Beasts {
             tide: go!(beast!("oleaje")),
             asteroid: go!(beast!("asteroide"), skin),
             gate: go!(beast!("compuerta")),
+            choir: go!(beast!("sinfonia")),
+            tunnel: go!(beast!("tunel")),
+            scale: go!(beast!("balanza")),
+            door: go!(beast!("ojo")),
             white: Texture2D::from_rgba8(1, 1, &[255; 4]),
             _skin: skin,
             band: Cell::new(None),
             cut: Cell::new(None),
             lens: Cell::new(None),
             air: Cell::new(Vec4::ZERO),
+            sick: Cell::new(Vec4::ZERO),
         }
     }
 
@@ -214,6 +230,7 @@ impl Beasts {
         m.set_uniform("clip", Vec4::ZERO);
         m.set_uniform("cut", Vec2::ZERO);
         m.set_uniform("air", Vec4::ZERO);
+        m.set_uniform("sick", Vec4::ZERO);
         m.set_uniform("p0", pose.p[0]);
         m.set_uniform("p1", pose.p[1]);
         m.set_uniform("p2", pose.p[2]);
@@ -263,6 +280,7 @@ impl Beasts {
             },
         );
         m.set_uniform("air", self.air.get());
+        m.set_uniform("sick", self.sick.get());
         m.set_uniform("p0", pose.p[0]);
         m.set_uniform("p1", pose.p[1]);
         m.set_uniform("p2", pose.p[2]);

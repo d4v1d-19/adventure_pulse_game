@@ -40,6 +40,8 @@ pub enum World {
     Grid,
     /// Dos monstruos se pelean por una ciudad, contigo en medio.
     Duel,
+    /// Una hoja de cuaderno. Solo se llega cuando la GRULLA tiene que volver (`deuda.rs`).
+    Page,
 }
 
 pub const WORLDS: [World; 7] = [
@@ -64,6 +66,7 @@ impl World {
             World::Grid => ("REALIDAD 1982", "UN MUNDO HECHO DE LUZ"),
             // la escala con la que se miden los temblores
             World::Duel => ("REALIDAD 9.5", "AQUÍ LA TIERRA SE PELEA"),
+            World::Page => ("REALIDAD A4", "AQUÍ TODO ESTÁ DOBLADO A MANO"),
         }
     }
 
@@ -77,6 +80,7 @@ impl World {
             World::Still => "SI TE QUEDAS QUIETO, TODO SE DETIENE",
             World::Grid => "AQUÍ NO HAY BALAS: ENCIÉRRALOS CON TU ESTELA",
             World::Duel => "SON ENORMES: NO TE QUEDES EN MEDIO",
+            World::Page => "LO QUE SE ROMPE AQUÍ NO SE VUELVE A DOBLAR",
         }
     }
 
@@ -85,7 +89,7 @@ impl World {
             World::War | World::Dino | World::Duel => Ramp::Fire,
             World::Night => Ramp::Gold,
             World::Throne => Ramp::Red,
-            World::Still => Ramp::Steel,
+            World::Still | World::Page => Ramp::Steel,
             World::Grid => Ramp::Cyan,
         }
     }
@@ -96,7 +100,8 @@ impl World {
             World::Night => NIGHT,
             World::Dino => DINO,
             World::Throne => THRONE,
-            World::Still => STILL,
+            // debajo de la hoja, un suelo claro
+            World::Still | World::Page => STILL,
             World::Grid => GRID,
             World::Duel => crate::suelos::BAY,
         }
@@ -109,7 +114,7 @@ impl World {
             World::Night => vec3(0.60, 0.55, 1.0),
             World::Dino => vec3(1.0, 0.62, 0.25),
             World::Throne => vec3(1.0, 0.20, 0.30),
-            World::Still => vec3(0.95, 0.92, 0.85),
+            World::Still | World::Page => vec3(0.95, 0.92, 0.85),
             World::Grid => vec3(0.20, 0.85, 1.0),
             World::Duel => vec3(0.55, 0.62, 1.0),
         }
@@ -127,7 +132,7 @@ impl World {
             World::War => 40.0,
             World::Night => 26.0,
             World::Dino => 46.0,
-            World::Throne | World::Duel => 0.0,
+            World::Throne | World::Duel | World::Page => 0.0,
             World::Still => 30.0,
             World::Grid => 34.0,
         }
@@ -142,7 +147,7 @@ impl World {
             World::Throne => 1.25,
             World::Dino => 1.18,
             World::Night | World::Grid => 1.1,
-            World::Still => 1.0,
+            World::Still | World::Page => 1.0,
         }
     }
 }
@@ -279,10 +284,15 @@ impl Game {
                 return w;
             }
         }
-        if self.rift.seen.len() >= WORLDS.len() {
+        // las realidades que se apagaron ya no se abren
+        let alive = |g: &Game, w: &World| !g.world_dark(*w);
+        if WORLDS.iter().all(|w| self.rift.seen.contains(w) || !alive(self, w)) {
             self.rift.seen.clear();
         }
-        let left: Vec<World> = WORLDS.into_iter().filter(|w| !self.rift.seen.contains(w)).collect();
+        let left: Vec<World> = WORLDS
+            .into_iter()
+            .filter(|w| !self.rift.seen.contains(w) && alive(self, w))
+            .collect();
         let first = self.rift.count == 0;
         let pool: Vec<World> = left
             .iter()
@@ -400,6 +410,7 @@ impl Game {
                         World::Still => self.start_still(),
                         World::Grid => self.start_grid(),
                         World::Duel => self.start_duel(),
+                        World::Page => {}
                     }
                 }
             }
@@ -427,6 +438,8 @@ impl Game {
                 World::Still => self.update_still(dt, pdt),
                 World::Grid => self.update_grid(dt),
                 World::Duel => self.update_duel(dt),
+                // lo que pasa ahí lo lleva el rescate
+                World::Page => {}
             },
             Phase::Close => {
                 let k = (t / SWEEP).min(1.0);
@@ -513,6 +526,9 @@ impl Game {
 
     /// Terminó lo que había que hacer del otro lado: premio y de vuelta a casa.
     pub fn close_rift(&mut self, prize: bool) {
+        if self.rescue_holds(prize) {
+            return;
+        }
         self.note(&format!("se cierra la grieta, premio={prize} s={:.0}", self.rift.t));
         if self.rift.phase != Phase::In {
             return;
@@ -552,6 +568,7 @@ impl Game {
     /// Te quedaste sin casco del otro lado. El que cae es tu otro tú: la grieta se cierra sin
     /// premio y en tu realidad sigues, con un casco menos que al cruzar.
     pub fn fall_between(&mut self) {
+        self.rescue_fell();
         let p = self.player;
         let ramp = self.rift.world.map_or(Ramp::Steel, |w| w.ramp());
         self.rift.hull = (self.rift.hull - 1).max(1);
@@ -774,6 +791,19 @@ impl Game {
                     bar.ally = ally.map(|x| ("VOLKÁN", x));
                 }
             }
+            World::Page => {}
+        }
+        if let Some(x) = &self.run.debt.rescue {
+            // viniste a ayudar: arriba va cuánto queda de esta realidad
+            bar.name = x.form.world();
+            bar.ramp = x.form.ramp();
+            bar.fill = Some(x.whole.max(0.0));
+            bar.sub = format!(
+                "FALLAS COSIDAS {}/{}",
+                x.sewn.min(crate::deuda::NEED),
+                crate::deuda::NEED
+            );
+            bar.ally = None;
         }
         Some(bar)
     }

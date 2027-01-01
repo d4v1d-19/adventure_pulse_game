@@ -28,6 +28,7 @@ use crate::patron::keep;
 use crate::pulsar::Husk;
 use crate::red::{Eye, Pen, Wire};
 use crate::sonido::Sfx;
+use crate::ultimos::Last;
 use crate::zonas::*;
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
@@ -382,6 +383,7 @@ fn put_route(w: &mut Pen, r: &Route) {
         BossKind::Husk(h) => (3, HUSKS.iter().position(|x| *x == h).unwrap_or(0) as u8, 0),
         BossKind::Maw => (4, 0, 0),
         BossKind::Titan(z) => (5, z as u8, 0),
+        BossKind::Last(l) => (6, l.zone() as u8, 0),
     };
     w.u8(tag).u8(a).u8(b);
     put_name(w, r.boss.name);
@@ -398,6 +400,7 @@ fn get_route(e: &mut Eye) -> Option<Route> {
         3 => BossKind::Husk(*HUSKS.get(a as usize)?),
         4 => BossKind::Maw,
         5 => BossKind::Titan(zone_of(a)?),
+        6 => BossKind::Last(Last::at(zone_of(a)?)?),
         _ => return None,
     };
     let name = get_name(e)?;
@@ -1075,7 +1078,7 @@ impl Game {
             Mode::Over => Step::Over,
             Mode::Pick if self.mid_pick => self.duo_flight(d),
             Mode::Pick => match self.pick {
-                PickKind::Upgrade | PickKind::Power | PickKind::Kin | PickKind::Ship => Step::Card,
+                PickKind::Upgrade | PickKind::Power | PickKind::Kin | PickKind::Ship | PickKind::Call => Step::Card,
                 PickKind::Gift => Step::Gift,
                 PickKind::Wait => Step::Wait,
                 PickKind::Route => Step::Route,
@@ -1420,7 +1423,7 @@ impl Game {
         if let Some(z) = DEBUG.then(|| crate::bot::zone_named("PULSO_LUGAR")).flatten() {
             for r in self.routes.iter_mut() {
                 r.zone = z;
-                r.boss = crate::forja::plan(z, self.run.cleared, false);
+                r.boss = crate::forja::plan(z, self.run.cleared, false, self.run.lap);
             }
         }
         let wild = self
@@ -2133,10 +2136,17 @@ mod tests {
 
     #[test]
     fn las_rutas_van_y_vuelven_con_su_jefe_y_su_nombre() {
+        use crate::sellos::{routes, seals, Table};
         macroquad::rand::srand(5);
         for n in 0..60 {
             let visited: Vec<Zone> = ZONES.iter().copied().take(n % 8).collect();
-            let v = routes(&visited, n as u32, n % 3 == 0, false);
+            let v = routes(&Table {
+                visited: &visited,
+                total: n as u32,
+                known: false,
+                lap: n as u32 % 2,
+                missing: seals(n as u32 % 2),
+            });
             let Msg::Routes(w, none) = again(&Msg::Routes(v.clone(), None)) else {
                 panic!()
             };
@@ -2158,7 +2168,7 @@ mod tests {
         let r = Route {
             zone: Zone::Wild,
             modi: Modifier::Loot,
-            boss: crate::forja::plan(Zone::Wild, 4, false),
+            boss: crate::forja::plan(Zone::Wild, 4, false, 0),
         };
         let Msg::Routes(_, Some(x)) = again(&Msg::Routes(vec![r], Some(Box::new(w)))) else {
             panic!()

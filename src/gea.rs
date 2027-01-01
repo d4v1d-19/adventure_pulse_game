@@ -200,6 +200,11 @@ impl Gea {
         }
     }
 
+    /// El suelo todavía se está volviendo planeta.
+    pub fn debut(&self) -> bool {
+        self.stage == Stage::Rise
+    }
+
     pub fn dead(&self) -> bool {
         self.done
     }

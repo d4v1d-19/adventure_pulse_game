@@ -634,7 +634,11 @@ impl Game {
         }
         self.ebullets.retain(|e| e.pos.distance(p) > TANK_R * 0.8);
         self.titan_blast(p, TANK_R);
-        let boss = if self.staging() { None } else { self.boss.take() };
+        let boss = if self.staging() || self.debut() {
+            None
+        } else {
+            self.boss.take()
+        };
         if let Some(mut boss) = boss {
             let mut out = std::mem::take(&mut self.boss_out);
             let mut v = Vec::new();

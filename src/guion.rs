@@ -97,8 +97,8 @@ impl Guion {
                 }
                 "poder" => {
                     use crate::definitivas::ULTS;
-                    g.run.ult = Some(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()]);
-                    g.run.ult_lv = 1;
+                    g.run
+                        .keep_power(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()], 1);
                     g.run.ult_charge = 1.0;
                     g.cast_ult();
                 }
@@ -110,12 +110,60 @@ impl Guion {
                     }
                     g.swap_to(f);
                 }
+                "cambia" => g.orden.cambia = true,
+                "pesa" => g.debug_weigh(),
+                "llama" => g.debug_call(arg.parse().unwrap_or(0)),
+                // para tener varios poderes: «tengo:0134»
+                "tengo" => {
+                    for c in arg.chars().filter_map(|c| c.to_digit(10)) {
+                        g.run.keep_power(crate::definitivas::ULTS[c as usize], 1);
+                    }
+                    g.run.ult_charge = 1.0;
+                }
+                "coraza" => g.run.cleared = g.run.cleared.max(1),
                 "hangar" => g.flota.due = true,
+                // deuda:N le pone N rondas a la nave que traes; rescate la manda a su realidad
+                "deuda" => g.run.debt.away[g.run.form as usize] = arg.parse().unwrap_or(2),
+                // llamada: la mesa de rutas, con la nave que traes ya debiendo todo
+                "llamada" => {
+                    g.run.debt.away[g.run.form as usize] = 9;
+                    g.foes.clear();
+                    g.stage = crate::juego::Stage::Clear;
+                    g.offer_routes();
+                }
+                // pierde:N apaga la realidad de la nave N
+                "pierde" => g.run.debt.lost |= 1 << arg.parse::<u8>().unwrap_or(3),
+                // bis:1 deja esperando al que gira el mundo para cuando caiga el jefe (bis:0, al forjado)
+                "bis" => g.run.encore = Some(crate::forja::encore(arg == "1")),
+                "rescate" => {
+                    let f = g.run.form;
+                    g.begin_rescue(f);
+                }
                 "casa" => g.go_home(),
                 "rutas" => {
-                    // la mesa cuando ya se abrió el agujero negro
+                    // la mesa cuando ya se abrió el agujero negro, o después de tantos escenarios
+                    use crate::sellos::{seals, Seal};
                     use crate::zonas::Zone;
-                    g.run.visited = vec![Zone::Rust, Zone::Nova, Zone::Sea, Zone::City, Zone::Coral, Zone::Wild];
+                    g.run.visited = vec![
+                        Zone::Rust,
+                        Zone::Sea,
+                        Zone::City,
+                        Zone::Coral,
+                        Zone::Nova,
+                        Zone::Wild,
+                        Zone::Station,
+                        Zone::Crystal,
+                        Zone::Hole,
+                        Zone::Eden,
+                        Zone::Corona,
+                    ];
+                    g.run.visited.truncate(arg.parse().unwrap_or(9));
+                    let gone = g.run.visited.clone();
+                    let broken = seals(g.run.lap).iter().copied().filter(|s| match s {
+                        Seal::Place(z) => gone.contains(z),
+                        Seal::Last(l) => gone.contains(&l.zone()),
+                    });
+                    g.run.seals = broken.collect();
                     g.offer_routes_now();
                 }
                 "pulso" => {
@@ -135,7 +183,8 @@ impl Guion {
                 "cartas" => {
                     // las tres que siguen a la que se diga
                     use crate::definitivas::ULTS;
-                    g.run.ult = Some(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()]);
+                    g.run
+                        .keep_power(ULTS[arg.parse::<usize>().unwrap_or(0) % ULTS.len()], 1);
                     g.debug_powers();
                 }
                 "foto" => self.shot = photo(*at),

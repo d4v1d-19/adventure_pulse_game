@@ -6,7 +6,8 @@
 //! 3. **Tres cámaras.** Abierto, su vida se mide en segundos de tu propio fuego: por más ventajas
 //!    que lleves, dura lo mismo. Si abusas de un arma le crece una coraza contra esa, que rompe tu
 //!    Pulso. Pega con lo que más te cuesta, en tu rincón y del lado hacia donde esquivas. Entre una
-//!    cámara y otra te mete en un recuerdo: un lugar que ya cruzaste, al revés.
+//!    cámara y otra te mete en un recuerdo: un lugar que ya cruzaste, al revés, con su jefe podrido
+//!    y colgado de sus arterias. Y a media cámara llama a los definitivos (`invoca.rs`).
 //! 4. **El espejo y tu reverso** (`reverso.rs`).
 //! 5. **El último latido.** Lo apagas tú.
 
@@ -17,6 +18,7 @@ use crate::eclipse::{too_much, Dark};
 use crate::expediente::{Page, ALL_PAGES};
 use crate::flaqueza::Blow;
 use crate::gfx::*;
+use crate::invoca::{Called, Favor, Who};
 use crate::jefes::{Beam, ShotKind};
 use crate::juego::*;
 use crate::linaje::*;
@@ -39,9 +41,13 @@ pub enum Step {
     File,
     /// Decide si te deja la nave que le sacaste.
     Judge,
+    /// Pesa lo que traes: quiere que pelees con lo mismo que cualquiera.
+    Weigh,
     Guard,
     Open,
     Memory,
+    /// Llamó a alguien (`invoca.rs`).
+    Call,
     /// Se detiene. Algo viene.
     Still,
     Mirror,
@@ -127,11 +133,11 @@ pub struct Corazon {
     pub far: f32,
     /// Detrás de todo y enorme: mira pelear a tu reverso.
     pub vast: f32,
-    beat: f32,
+    pub beat: f32,
     next: f32,
-    open: f32,
+    pub open: f32,
     rage: f32,
-    dead: f32,
+    pub dead: f32,
     look: Vec2,
     pub hp: f32,
     pub max: f32,
@@ -174,6 +180,14 @@ pub struct Corazon {
     /// A dónde vuelve después de decidir, y si ya decidió antes de empezar.
     after: (Step, f32, f32),
     judged: bool,
+    // ── los que llama ──
+    pub called: Option<Box<Called>>,
+    /// Los definitivos: en qué cámara, con cuánta vida suya, y quién.
+    pub calls: Vec<(usize, f32, Who)>,
+    /// Los corruptos, del último al primero.
+    pub puppets: Vec<Who>,
+    pub favor: Option<Favor>,
+    pub told_call: u32,
 }
 
 fn ease(a: f32, b: f32, x: f32) -> f32 {
@@ -242,7 +256,64 @@ impl Corazon {
             words: Vec::new(),
             after: (Step::Guard, 0.0, 0.0),
             judged: false,
+            called: None,
+            calls: Vec::new(),
+            puppets: Vec::new(),
+            favor: None,
+            told_call: 0,
         }
+    }
+
+    // ── para `invoca.rs` ──
+
+    /// Suelta todo lo que estaba haciendo.
+    pub fn settle(&mut self) {
+        self.gaze = None;
+        self.against = None;
+        self.shell = 0.0;
+        self.stun = 0.0;
+        self.ripples.clear();
+        self.cells.clear();
+        self.spears.clear();
+        self.burst = (0, 0.0);
+        self.rings = (0, 0.0);
+    }
+
+    pub fn home(&mut self) {
+        self.at = HOME;
+    }
+
+    /// Se sube a la esquina del fondo (`up`: cuánto) a mover los hilos.
+    pub fn perch(&mut self, up: f32, k: f32) {
+        let goal = HOME.lerp(vec2(0.825, 0.255), up);
+        self.at += (goal - self.at) * k;
+    }
+
+    pub fn room(&self) -> usize {
+        self.room
+    }
+
+    /// Un respiro antes de lo que sigue.
+    pub fn breathe(&mut self) {
+        self.act = Act::Rest;
+        self.act_t = 0.0;
+    }
+
+    /// Le duele lo de los otros.
+    pub fn bleed(&mut self, dmg: f32) {
+        self.hp = (self.hp - dmg).max(self.floor());
+        self.hit = 0.05;
+    }
+
+    pub fn daze(&mut self, secs: f32) {
+        self.stun = self.stun.max(secs);
+        self.gaze = None;
+    }
+
+    /// Hasta dónde le puede bajar la vida antes de llamar al que sigue.
+    fn floor(&self) -> f32 {
+        let next = self.calls.first().filter(|c| c.0 == self.room);
+        next.map_or(0.0, |c| c.1 * self.max)
     }
 
     pub fn rescale(&mut self, k: Vec2) {
@@ -259,6 +330,9 @@ impl Corazon {
         }
         if let Some(r) = &mut self.rev {
             r.rescale(k);
+        }
+        if let Some(c) = &mut self.called {
+            c.rescale(k);
         }
         if let Some(m) = &mut self.mirror {
             m.rescale(k);
@@ -279,7 +353,16 @@ impl Corazon {
             Step::Wake | Step::File | Step::Still | Step::Mirror | Step::Hush | Step::Memory | Step::Judge => {
                 self.st += 20.0
             }
-            Step::Open => self.hp = 0.0,
+            Step::Open => {
+                self.hp = 0.0;
+                let room = self.room;
+                self.calls.retain(|c| c.0 != room);
+            }
+            Step::Call => {
+                if let Some(c) = &mut self.called {
+                    c.debug_end();
+                }
+            }
             Step::Duel => {
                 if let Some(r) = &mut self.rev {
                     r.debug_end();
@@ -317,6 +400,10 @@ impl Corazon {
         match (&self.rev, self.step) {
             (Some(r), _) => format!("Duel/{}", r.phase()),
             (_, Step::Open) => format!("Open{}/{:?}", self.room + 1, self.act),
+            (_, Step::Call) => self
+                .called
+                .as_ref()
+                .map_or(String::new(), |c| format!("Call/{:?}", c.who).replace(", ", "+")),
             (_, s) => format!("{s:?}"),
         }
     }
@@ -351,7 +438,7 @@ impl Corazon {
         (0.228 + 0.40 * self.vast) * b.y * (1.0 - 0.42 * self.far)
     }
 
-    fn center(&self, b: Vec2) -> Vec2 {
+    pub fn center(&self, b: Vec2) -> Vec2 {
         let sway = vec2((self.t * 0.6).sin() * 0.006, (self.t * 0.8).cos() * 0.012);
         let near = self.at + vec2(0.075 * self.far, -0.03 * self.far);
         // cuando decide algo se hace a un lado: enfrente quedas tú
@@ -424,6 +511,11 @@ impl Corazon {
     pub fn targets(&self, v: &mut Vec<Vec2>, b: Vec2) {
         match self.step {
             Step::Open => v.push(self.eye(b)),
+            Step::Call => {
+                if let Some(c) = &self.called {
+                    c.targets(v);
+                }
+            }
             Step::Duel => {
                 if let Some(r) = &self.rev {
                     r.targets(v);
@@ -446,6 +538,7 @@ impl Corazon {
         }
         match self.step {
             Step::Open if self.center(b).distance(p) < self.radius(b) * 0.78 + hitbox() => Some(Blow::Crash),
+            Step::Call => self.called.as_ref().and_then(|c| c.touch(p, b)),
             Step::Duel => self.rev.as_ref().and_then(|r| r.touch(p)),
             _ => None,
         }
@@ -476,6 +569,9 @@ impl Corazon {
         if let Some(r) = &self.rev {
             r.lights(v);
         }
+        if let Some(c) = &self.called {
+            c.lights(v, b, self.beat);
+        }
     }
 
     /// Cómo se ve la cámara: (latido, jefe presente, al revés, silencio).
@@ -489,6 +585,9 @@ impl Corazon {
 
     /// El recuerdo que se está viendo y por dónde va su borde.
     pub fn memory(&self) -> Option<(Zone, f32)> {
+        if let Some(c) = &self.called {
+            return c.memory();
+        }
         self.memory.map(|z| (z, self.edge))
     }
 
@@ -534,6 +633,8 @@ impl Corazon {
     }
 }
 
+/// Qué tan rápido va contra quien llega con lo normal, y contra quien trae todo.
+const HASTE: (f32, f32) = (0.91, 1.31);
 /// Lo que dura un recuerdo.
 const MEMORY: f32 = 10.5;
 /// Cuánto silencio hay antes de que se deshaga.
@@ -675,6 +776,8 @@ impl Game {
             // ya lo conoces: un latido menos
             h.st = WAKE[1] - 0.25;
         }
+        h.plan_calls(&self.run.visited, self.run.lap);
+        self.note(&format!("va a llamar a {:?} y {:?}", h.puppets, h.calls));
         self.titan = Some(Box::new(crate::titanes::Titan::Heart(Box::new(h))));
         self.note("nace el corazon");
     }
@@ -810,7 +913,7 @@ impl Game {
         }
         // si nadie te toca, él también se apura
         let dt = if matches!(h.step, Step::Open | Step::Duel) {
-            dt * (1.0 + 0.24 * self.run.swagger())
+            dt * (HASTE.0 + (HASTE.1 - HASTE.0) * self.run.might() + 0.24 * self.run.swagger())
         } else {
             dt
         };
@@ -841,10 +944,19 @@ impl Game {
                     if self.on_trial() {
                         self.start_trial(h);
                     } else {
-                        self.raise_guard(eye);
+                        self.heart_weighs(h);
                     }
                 }
             }
+            Step::Weigh => {
+                h.open += (0.9 - h.open) * (1.0 - (-4.0 * dt).exp());
+                h.far += (0.55 - h.far) * (1.0 - (-2.0 * dt).exp());
+                if self.balanza.scene.is_none() {
+                    h.go(Step::Guard);
+                    self.raise_guard(eye);
+                }
+            }
+            Step::Call => self.update_called(h, dt),
             Step::Judge => self.heart_judges(h, dt),
             Step::Guard => self.heart_guard(h, dt),
             Step::Open => self.heart_open(h, dt),
@@ -1060,8 +1172,18 @@ impl Game {
             self.flota.big = 0.0;
             self.invuln = self.invuln.max(2.5);
             if step == Step::Guard && at <= 0.0 {
-                self.raise_guard(h.eye(b));
+                self.heart_weighs(h);
             }
+        }
+    }
+
+    /// Antes de empezar: si traes de más, lo nivela.
+    fn heart_weighs(&mut self, h: &mut Corazon) {
+        if self.level_field() {
+            h.go(Step::Weigh);
+        } else {
+            h.go(Step::Guard);
+            self.raise_guard(h.eye(self.bounds));
         }
     }
 
@@ -1197,6 +1319,8 @@ impl Game {
             Step::Open if h.stun > 0.0 => 0.36,
             Step::Open => 0.92 - 0.15 * h.room as f32,
             Step::Memory => 1.3,
+            Step::Weigh => 1.2,
+            Step::Call => 0.95,
             Step::Duel => 0.8,
             Step::Last => 1.7,
             _ => f32::MAX,
@@ -1288,7 +1412,7 @@ impl Game {
         self.snd(Sfx::Slam);
     }
 
-    fn new_room(&mut self, h: &mut Corazon, room: usize) {
+    pub fn new_room(&mut self, h: &mut Corazon, room: usize) {
         h.room = room;
         h.room_t = 0.0;
         h.gate = 0.1;
@@ -1321,9 +1445,19 @@ impl Game {
         };
         h.open += (goal - h.open) * (1.0 - (-5.0 * dt).exp());
         h.rage += (if dazed { 0.0 } else { 1.0 } - h.rage) * (1.0 - (-3.0 * dt).exp());
+        if self.update_favor(h, dt) {
+            // alguien que soltaste se está cobrando
+            h.breathe();
+            return;
+        }
         self.heart_adapts(h, dt);
         if h.hp <= 0.0 {
             self.room_breaks(h);
+            return;
+        }
+        if h.calls.first().is_some_and(|c| c.0 == h.room) && h.hp <= h.floor() + 0.01 && h.stun <= 0.0 {
+            let (_, _, who) = h.calls.remove(0);
+            self.call_boss(h, who);
             return;
         }
         self.heart_bursts(h, eye, dt);
@@ -1638,7 +1772,9 @@ impl Game {
         self.snd(Sfx::Collapse);
         self.add_score(6000, eye, true);
         self.spawn_gems(eye - vec2(60.0, 0.0), 16);
-        if h.room < 2 {
+        if let Some(who) = h.puppets.pop().filter(|_| h.room < 2) {
+            self.call_boss(h, who);
+        } else if h.room < 2 {
             h.memory = h.places.pop();
             h.edge = 1.04;
             h.go(Step::Memory);
@@ -2002,6 +2138,7 @@ impl Game {
         }
         match h.step {
             Step::Open => {}
+            Step::Call => return self.called_hit(h, p, r, dmg),
             Step::Duel => return self.reverso_hit(h, p, r, dmg),
             Step::Mirror => return self.glass_hit(h, p),
             _ => return false,
@@ -2033,6 +2170,8 @@ impl Game {
         }
         // si la cámara se alarga demasiado, se va cansando
         k *= 1.0 + ((h.room_t - 30.0) / 13.0).max(0.0);
+        // y lo que no le has enseñado le da miedo
+        k *= self.dread();
         // aturdido no hay límite: esa ventana te la ganaste
         if h.stun <= 0.0 {
             if h.gate <= 0.0 {
@@ -2040,7 +2179,7 @@ impl Game {
             }
             h.gate -= dmg * k / h.max.max(0.1);
         }
-        h.hp -= dmg * k;
+        h.hp = (h.hp - dmg * k).max(h.floor());
         true
     }
 
@@ -2072,7 +2211,7 @@ impl Game {
                     self.float_text(eye - vec2(0.0, 50.0), "¡CORAZA ROTA!", Ramp::Gold);
                 } else {
                     h.stun = h.stun.max(1.1);
-                    h.hp -= h.max * 0.06;
+                    h.hp = (h.hp - h.max * 0.06).max(h.floor());
                     h.hit = 0.12;
                 }
             }
@@ -2087,6 +2226,7 @@ impl Game {
                 }
             }
             Step::Duel => self.reverso_pulse(h, c, r0, r1),
+            Step::Call => self.called_pulse(h, c, r0, r1),
             _ => {}
         }
     }

@@ -277,6 +277,9 @@ pub struct Prisma {
     /// Las siete luces que te entrega.
     gift: Vec<Chip>,
     gone: bool,
+    /// Lo llamó el Corazón: llega entero, alumbra una vez y se va. Y lo que le duele a él.
+    called: bool,
+    pub spill: f32,
 }
 
 fn ease(a: f32, b: f32, x: f32) -> f32 {
@@ -342,7 +345,38 @@ impl Prisma {
             white: 0.0,
             gift: Vec::new(),
             gone: false,
+            called: false,
+            spill: 0.0,
         }
+    }
+
+    /// El que llama el Corazón, con una de sus luces.
+    pub fn called(b: Vec2, cast: usize) -> Prisma {
+        let mut z = Prisma::new(b, 1.0);
+        z.called = true;
+        z.stage = Stage::Gather;
+        z.told = Stage::Gather;
+        z.st = 0.75;
+        z.casts = (cast % 4 > 0) as u32;
+        z.order[0] = cast % 4;
+        for i in 0..80 {
+            let a = i as f32 * 2.4;
+            z.shatter(
+                z.pos + Vec2::from_angle(a) * b.x * gen_range(0.2, 0.5),
+                1,
+                20.0,
+                a / TAU,
+            );
+        }
+        z
+    }
+
+    /// Se lo llevan.
+    pub fn shrink(&mut self, k: f32) {
+        self.r = R * k;
+        self.walls.clear();
+        self.chips.clear();
+        self.open = 0.0;
     }
 
     pub fn rescale(&mut self, k: Vec2) {
@@ -391,6 +425,11 @@ impl Prisma {
     /// Ya nadie pelea: ni disparos ni marcador.
     pub fn hush(&self) -> bool {
         matches!(self.stage, Stage::White | Stage::Dawn)
+    }
+
+    /// Llegando, o juntándose en el definitivo.
+    pub fn debut(&self) -> bool {
+        !self.called && matches!(self.stage, Stage::Enter | Stage::Gather)
     }
 
     /// Qué se lee ahora: renglones, segundos desde que empezó y opacidad.
@@ -683,6 +722,9 @@ impl Game {
                     z.st = 0.0;
                     z.at = 0.0;
                     z.act = self.next_prisma(z);
+                    if z.called {
+                        self.raise_walls(z);
+                    }
                 }
             }
             Stage::Fight => {
@@ -828,7 +870,9 @@ impl Game {
                         true,
                     );
                 }
-                if st > 4.6 {
+                if st > 4.4 && z.called {
+                    z.gone = true;
+                } else if st > 4.6 {
                     z.heat = 0.0;
                     z.stage = Stage::Fight;
                     z.st = 0.0;
@@ -1451,6 +1495,14 @@ impl Game {
         }
         if !z.whole() || z.hush() || z.pos.distance(p) > z.r * 0.92 + r {
             return false;
+        }
+        if z.called {
+            let hot = z.stage == Stage::Hot;
+            z.spill += if hot { dmg } else { 0.0 };
+            z.hit = if hot { 0.04 } else { 0.0 };
+            self.parts
+                .burst(p, if hot { Ramp::Red } else { Ramp::Steel }, 2, 90.0, 0.25);
+            return true;
         }
         // mientras junta luz casi no le entra nada; recién disparado, le entra de más
         let k = match z.stage {

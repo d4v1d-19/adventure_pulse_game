@@ -385,7 +385,7 @@ impl Game {
 
     /// ¿Hace falta guardar una copia del cuadro?
     pub fn wants_echo(&self) -> bool {
-        self.colossus().is_some() || self.nest.snap.is_some() || self.nest.zoom.is_some()
+        self.colossus().is_some() || self.nest.snap.is_some() || self.nest.zoom.is_some() || self.maw_hole().is_some()
     }
 
     /// La pantalla del núcleo: misma forma que tu pantalla, en chiquito.

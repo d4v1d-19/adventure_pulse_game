@@ -176,10 +176,11 @@ impl Game {
     pub fn mood_fx(&mut self) {
         let t = self.time;
         let fever = self.mult.saturating_sub(3) as f32 / 5.0;
-        let past = self
-            .heart()
-            .and_then(|h| h.memory())
-            .is_some_and(|(_, edge)| edge < 0.35);
+        let visited = self.visited();
+        let past = self.heart().is_some_and(|h| match &h.called {
+            Some(c) => c.faded(),
+            None => h.memory().is_some_and(|(_, edge)| edge < 0.35),
+        });
         let fx = &mut self.fx;
         if self.x.pocket > 0.0 {
             // la dimensión de bolsillo es un caleidoscopio que respira
@@ -204,7 +205,14 @@ impl Game {
         } else {
             0.0
         };
-        fx.hue += (goal - fx.hue) * if past { 0.06 } else { 0.03 };
+        let quick = if past {
+            0.06
+        } else if visited {
+            0.16
+        } else {
+            0.03
+        };
+        fx.hue += (goal - fx.hue) * quick;
         if self.nest.breach > 0.0 && self.nest.shrink <= 0.0 {
             if let Some(p) = self.foes.iter().find(|f| f.role == Role::Colossus).map(|f| f.ship.pos) {
                 fx.focus = p;

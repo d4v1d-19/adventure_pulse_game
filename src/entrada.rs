@@ -21,6 +21,7 @@ use crate::jefes::{draw_serpent, Coro, Ctx, Jefe, Mutation, Out};
 use crate::juego::*;
 use crate::prisma::spectrum;
 use crate::sonido::Sfx;
+use crate::ultimos::Last;
 use crate::zonas::Zone;
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
@@ -93,6 +94,10 @@ pub struct Card {
     ramp: Ramp,
     t: f32,
 }
+
+/// Lo que tarda en leerse su nombre, y lo que tiene para arrancar antes de que le puedas pegar.
+const NAMED: f32 = 1.8;
+const LEAD: f32 = 1.1;
 
 fn ease(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -288,6 +293,9 @@ impl Game {
             BossKind::Titan(Zone::City) => Show::Lanterns,
             BossKind::Titan(Zone::Crystal) => Show::Shatter,
             BossKind::Known(Zone::Heart, _) => Show::Heart,
+            BossKind::Last(Last::Digger) => Show::Burst,
+            BossKind::Last(Last::Medusa) => Show::Deep,
+            BossKind::Last(Last::Core) => Show::Gate,
             _ => Show::Own,
         };
         let (title, sub, ramp) = match show {
@@ -351,6 +359,17 @@ impl Game {
         self.stage == Stage::Boss && self.intro.as_ref().is_some_and(|i| i.holds())
     }
 
+    /// Un jefe se está presentando: ni tú disparas ni a él le entra nada. Dura lo que su entrada,
+    /// lo que tarda en leerse su nombre y un momento más, para que alcance a empezar.
+    pub fn debut(&self) -> bool {
+        if self.stage != Stage::Boss || self.rift.on() {
+            return false;
+        }
+        let entering = self.intro.as_ref().is_some_and(|i| i.a < i.end && i.done & 128 == 0);
+        let named = self.card.as_ref().is_some_and(|c| c.t < NAMED);
+        entering || named || self.lead > 0.0 || self.titan_debut()
+    }
+
     /// ¿Ya se sabe quién es? Hasta entonces no sale su barra de vida.
     pub fn unveiled(&self) -> bool {
         self.on_stage().is_none_or(|i| i.show == Show::Own || i.a >= i.hit)
@@ -380,6 +399,7 @@ impl Game {
     /// Lo que se dice de cada jefe. Casi siempre, también dice cómo ganarle.
     fn epithet(&self) -> (&'static str, Ramp) {
         match self.run.boss.kind {
+            BossKind::Last(_) => ("OTRA VEZ... ¿O NO?", Ramp::Red),
             BossKind::Known(_, Mutation::Double) => ("SON DOS, Y CADA UNO CREE QUE ES EL ÚNICO", Ramp::Red),
             BossKind::Known(_, Mutation::Swarm) => ("TRES CHICOS PEGAN COMO UNO GRANDE", Ramp::Red),
             BossKind::Known(Zone::Rust, _) => ("SE COME LAS LUNAS. PRIMERO, SUS PLACAS", Ramp::Fire),
@@ -402,7 +422,11 @@ impl Game {
     /// Sale su nombre.
     pub fn present_boss(&mut self) {
         let (sub, ramp) = self.epithet();
-        self.announce(self.run.boss.name, sub, ramp);
+        let name = match self.run.boss.kind {
+            BossKind::Last(l) => l.short(),
+            _ => self.run.boss.name,
+        };
+        self.announce(name, sub, ramp);
     }
 
     pub fn update_card(&mut self, dt: f32) {
@@ -416,11 +440,17 @@ impl Game {
             || self
                 .on_stage()
                 .is_some_and(|i| i.show != Show::Own && i.t > 0.25 && i.a < i.hit);
-        let goal = if show && self.mode == Mode::Play { 1.0 } else { 0.0 };
+        // mientras se presenta, las franjas siguen: cuando se van, ya se puede disparar
+        let goal = if (show || self.debut()) && self.mode == Mode::Play {
+            1.0
+        } else {
+            0.0
+        };
         self.cine += (goal - self.cine) * (1.0 - (-7.0 * dt).exp());
     }
 
     pub fn update_intro(&mut self, dt: f32) {
+        self.lead = (self.lead - dt).max(0.0);
         if !matches!(self.stage, Stage::Warning | Stage::Boss) || self.mode != Mode::Play {
             // si algo la corta, el jefe queda donde le toca
             let cut = self.intro.take().is_some_and(|i| i.a >= 0.0 && i.done & 128 == 0);
@@ -481,6 +511,7 @@ impl Game {
         let over = i.a >= i.end && i.bits.is_empty();
         if i.a >= i.end && i.done & 128 == 0 {
             i.done |= 128;
+            self.lead = LEAD;
             if let Some(b) = &mut self.boss {
                 b.stage(1.0);
             }
@@ -1370,6 +1401,16 @@ impl Game {
         }
         let t = self.time;
         let big = &mats.beasts;
+        if let Some((h, c)) = self.heart().and_then(|h| Some((h, h.called.as_ref()?))) {
+            // títere del Corazón
+            let (at, k) = (c.door(), c.size());
+            if k > 0.02 {
+                big.sick.set(c.sick(h.beat, t));
+                boss.paint(t, at * (1.0 - k), k, big);
+                big.sick.set(Vec4::ZERO);
+            }
+            return;
+        }
         let Some((shift, k, air)) = self.boss_stand() else {
             if !boss.paint(t, Vec2::ZERO, 1.0, big) {
                 boss.draw(t, None);

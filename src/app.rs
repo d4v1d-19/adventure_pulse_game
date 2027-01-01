@@ -89,7 +89,7 @@ fn build_atlas() -> Atlas {
 const FEW: usize = 900;
 
 /// Cuántos pasos da la barra de carga (uno por shader).
-const SHADERS: usize = 55;
+const SHADERS: usize = 56;
 
 /// Bucle principal del juego (lo arranca `start` en lib.rs).
 pub async fn run() {
@@ -297,6 +297,7 @@ pub async fn run() {
                 Mode::Title => game.start(),
                 Mode::Over if game.over_t > 1.4 && game.duo_on() => game.back_to_sala(),
                 Mode::Over if game.over_t > 1.4 => game.start(),
+                Mode::Play if click && game.paused => game.pause_tap(game.mouse),
                 Mode::Play if click && !game.pad.enabled && !game.paused => {
                     let p = game.mouse;
                     game.duo_tap(p);
@@ -308,6 +309,7 @@ pub async fn run() {
                         game.hangar_tap(game.mouse);
                     }
                 }
+                Mode::Pick if game.pick == PickKind::Call => game.choose(0),
                 Mode::Pick if !start_key => {
                     if let Some(i) = game.card_rects().iter().position(|r| r.contains(game.mouse)) {
                         game.choose(i);
@@ -609,6 +611,7 @@ pub async fn run() {
                 || is_key_pressed(KeyCode::X)
                 || is_mouse_button_pressed(MouseButton::Right);
             o.ulti |= is_key_pressed(KeyCode::E) || is_mouse_button_pressed(MouseButton::Middle);
+            o.cambia |= is_key_pressed(KeyCode::C) || mouse_wheel().1.abs() > 0.1 && !game.pad.enabled;
         }
         perfil.start();
         guion.step(&mut game);
@@ -644,7 +647,13 @@ pub async fn run() {
             Mode::Title => Track::Title,
             _ if game.nest.busy() => Track::Inside,
             _ if game.x.pocket > 0.0 => Track::Pocket,
-            Mode::Play if game.rift.inside().is_some() => Track::World(game.rift.inside().unwrap_or(World::War)),
+            Mode::Play if game.rift.inside().is_some() => {
+                // la hoja de papel suena como el mundo quieto
+                Track::World(match game.rift.inside() {
+                    Some(World::Page) => World::Still,
+                    w => w.unwrap_or(World::War),
+                })
+            }
             Mode::Play if boss => Track::Boss,
             Mode::Over => Track::Title,
             _ if hole && act == Act::Out => Track::Title,
@@ -965,6 +974,15 @@ pub async fn run() {
         } else {
             (fx.trail * soft).min(0.93)
         };
+        // el rompecabezas y la boca: no son adorno, son la pelea, así que van aunque pidas calma
+        let sheet = game.puzzle().map(|p| (p, p.sheet(vec2(vw as f32, vh as f32) * fine)));
+        let maw = game.maw_hole().map(|(c, r, dive)| {
+            let c = to_px(c);
+            let r = r * near;
+            let far = vec2(vw as f32, vh as f32).length() * 0.5 * fine;
+            let fall = if fx.soft { 0.0 } else { dive.fract() };
+            (vec4(c.x, c.y, r, (far / r.max(1.0)).max(1.5)), fall)
+        });
         let comp = |m: &Material, shake: Vec2, on: bool, bloom: f32| {
             let k = on as u8 as f32;
             m.set_texture("Bloom", l.b1.texture.clone());
@@ -993,6 +1011,19 @@ pub async fn run() {
             };
             m.set_uniform("neg", vec4(p.x, p.y, n.1 * near, wide));
             m.set_uniform("feed", vec4(trail, 0.012 + 0.02 * fx.rush, 0.018, 0.004 * fx.swirl));
+            match sheet.as_ref().filter(|_| on) {
+                Some((p, (a, t, s))) => {
+                    let here = p.tile_of(game.player, game.bounds) as f32;
+                    m.set_uniform("grid", vec4(p.cols as f32, p.rows as f32, p.open, here));
+                    m.set_uniform_array("tile", &a[..]);
+                    m.set_uniform_array("tspin", &t[..]);
+                    m.set_uniform_array("tside", &s[..]);
+                }
+                None => m.set_uniform("grid", Vec4::ZERO),
+            }
+            let (hole, fall) = maw.unwrap_or((Vec4::ZERO, 0.0));
+            m.set_uniform("maw", hole);
+            m.set_uniform("dive", if on { fall } else { 0.0 });
         };
         let trails = fx.trail > 0.01;
         if game.wants_echo() || trails {
@@ -1064,6 +1095,8 @@ pub async fn run() {
             || bend.z > 0.01
             || bend.w.abs() > 0.01
             || hue.abs() > 0.002
+            || sheet.is_some()
+            || maw.is_some()
             || fx.neg.is_some() && soft > 0.5;
         let any = deep
             || bend.x > 0.01

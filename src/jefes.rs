@@ -244,8 +244,9 @@ struct Voz {
     k: f32,
 }
 
-/// Qué tan grandes se ven los jefes de siempre.
+/// Qué tan grandes se ven los jefes de siempre, y los que mueve el Corazón.
 const BIG: f32 = 1.3;
+pub const PUPPET: f32 = 1.95;
 
 impl Coro {
     fn new(list: &[(Zone, Vec2, f32)], b: Vec2, hp: f32, rate: f32, mutation: Mutation, cord: bool) -> Coro {
@@ -311,6 +312,11 @@ impl Coro {
             Mutation::Fierce => Coro::new(&[(z, Vec2::ZERO, 1.0)], b, k * 0.85, 1.5, m, false),
             _ => Coro::new(&[(z, Vec2::ZERO, 1.0)], b, k * 0.95, 1.0, m, false),
         }
+    }
+
+    /// El que mueve el Corazón: más grande, y por más que le pegues no cae.
+    pub fn puppet(z: Zone, b: Vec2, rate: f32) -> Coro {
+        Coro::new(&[(z, Vec2::ZERO, PUPPET / BIG)], b, 1e5, rate, Mutation::None, false)
     }
 
     /// Dos jefes distintos cosidos.

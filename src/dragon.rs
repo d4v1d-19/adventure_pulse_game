@@ -149,6 +149,14 @@ impl Dragon {
         self.pos
     }
 
+    /// Libre: se le prenden todos los faroles.
+    pub fn wake(&mut self) {
+        for l in self.lamps.iter_mut() {
+            l.hp = 0.0;
+            l.lit = 1.0;
+        }
+    }
+
     /// La cabeza y cada farol.
     pub fn spots(&self) -> Vec<Vec2> {
         let mut v = vec![self.pos + Vec2::from_angle(self.ang) * 10.0];
@@ -183,6 +191,11 @@ impl Dragon {
         for l in self.lamps.iter_mut() {
             l.hp = 0.0;
         }
+    }
+
+    /// Todavía rodea la ciudad a oscuras.
+    pub fn debut(&self) -> bool {
+        self.state == State::Enter
     }
 
     pub fn dead(&self) -> bool {

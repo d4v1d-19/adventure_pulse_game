@@ -261,7 +261,18 @@ impl Game {
     /// Una muestra en la tarjeta de la ruta: un agujerito que gira.
     pub fn draw_hole_card(&self, txt: &Txt, mats: &Mats, r: Rect) {
         let t = self.time;
-        let c = vec2((r.x + r.w * 0.5).round(), r.y + r.h - 21.0);
+        let lost = self.run.dark == crate::eclipse::Dark::Falling;
+        let s = if lost && (t * 0.33).fract() < 0.5 {
+            "ALGO TUYO SIGUE AHÍ"
+        } else {
+            "AFUERA PASAN LOS AÑOS"
+        };
+        let rows = if r.w < 110.0 {
+            crate::dibujo_mente::wrap(txt, s, r.w - 8.0)
+        } else {
+            vec![settled(tr(s).to_string())]
+        };
+        let c = vec2((r.x + r.w * 0.5).round(), r.y + r.h - 12.0 - 9.0 * rows.len() as f32);
         // la parte de atrás del disco se ve por encima, doblada
         for (k, i, a) in [(10.0, 7, 0.9), (9.0, 9, 1.0), (8.0, 10, 1.0), (7.0, 19, 1.0)] {
             ring(c, k, alpha(pal(i), a));
@@ -284,7 +295,6 @@ impl Game {
             );
         }
         // la que cayó sigue ahí
-        let lost = self.run.dark == crate::eclipse::Dark::Falling;
         if lost {
             let q = c + vec2(-15.0, -10.0);
             let look = vec4(0.0, 0.0, 0.2, 0.0);
@@ -302,12 +312,9 @@ impl Game {
         }
         gl_use_material(&mats.text_ui);
         let col = if (t * 2.5).fract() < 0.65 { pal(11) } else { pal(10) };
-        let s = if lost && (t * 0.33).fract() < 0.5 {
-            "ALGO TUYO SIGUE AHÍ"
-        } else {
-            "AFUERA PASAN LOS AÑOS"
-        };
-        txt.center(s, c.x, r.y + r.h - 4.0, 8, col);
+        for (i, l) in rows.iter().rev().enumerate() {
+            txt.center(l, c.x, r.y + r.h - 4.0 - 9.0 * i as f32, 8, col);
+        }
         gl_use_material(&mats.ui);
     }
 }

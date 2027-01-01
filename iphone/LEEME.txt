@@ -48,7 +48,7 @@ Si no se encuentran, toquen CON CÓDIGO y díctense las cuatro letras. En las re
 hoteles, cafés y algunas oficinas) los aparatos no se pueden ver entre sí: ahí sirve compartir
 internet desde un teléfono.
 ¿No hay nadie cerca? Toca CON UN ROBOT y lo pruebas con un compañero automático.
-Los dos necesitan la misma versión del juego (5.2).
+Los dos necesitan la misma versión del juego (6.0).
 
 Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
 - LO QUE SE TE ESCAPA LE CAE AL OTRO. Si una nave se te va por la izquierda, entra a su pantalla.
@@ -66,6 +66,38 @@ Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
   otra no, se vuelve a levantar.
 - EL CORAZÓN los conoce a los dos: el reverso que te manda es el del otro. Y el último latido es
   de los dos: hay que soltar el Pulso a la vez.
+
+LO NUEVO DE LA VERSIÓN 6.0
+- TODOS LOS JEFES ANTES DEL CORAZÓN. La primera vuelta pasa por los once lugares, en el orden que
+  quieras, y en cada uno espera su propio jefe. La puerta del Corazón tiene once sellos: cada jefe
+  que cae rompe uno. Nadie le quita su sitio al jefe del lugar: el que gira el mundo y el que se arma
+  con lo que dejaste tirado llegan después de él, como segundo jefe, en dos escenarios de la vuelta.
+- NADIE LE PEGA A UN JEFE QUE SE ESTÁ PRESENTANDO. Mientras dura su entrada y se lee su nombre, tu
+  nave no dispara y a él no le entra nada. Empieza entero, y ninguno cae en segundos.
+- TE LEE. El número de abajo ahora es cuánto de tu expediente tiene ya el Corazón, y llega a 100% al
+  final del viaje. Si se va quedando atrás porque no te dejas leer, EL CORAZÓN APRIETA: todo se pone
+  más difícil hasta que te alcanza (una flecha junto al número lo avisa).
+- CADA JEFE LE TEME A UN PODER. Los poderes que ganas se quedan contigo y se cambian con el botón chico junto al del poder. Con
+  el poder al que le teme, su coraza se cae; sin él, se rehace y cuesta mucho más. TUS OTRAS VERSIONES
+  sigue estando siempre, pero se cansa.
+- LA BALANZA. El Corazón pesa lo que más te salva y te lo quita un rato: «Veremos si eres tan
+  bueno... sin escudo».
+- EL CORAZÓN INVOCA. A media pelea abre un ojo en el cielo y trae a los jefes que venciste,
+  corruptos y movidos por tres arterias. Córtalas: el jefe queda libre y te debe una. También llama a
+  los definitivos. Y pelea según lo que traigas: con todas las tarjetas, más rápido.
+- DESPUÉS DEL CORAZÓN, LOS DEFINITIVOS. En la segunda vuelta la Medusa, el Núcleo y la Excavadora
+  vuelven en su versión definitiva, cada uno con su propia escena, junto al Prisma Definitivo. Son
+  los cuatro sellos de esa vuelta.
+- LA DEUDA DE LAS NAVES. Cada nave de otra realidad es la única que cuida la suya. Si vuelas con la
+  misma un escenario entero, cuenta una ronda (los cuadritos junto a su nombre). Con una ronda,
+  nuestra realidad se empieza a rasgar: se abren fallas que se tragan las balas y queman a quien las
+  toca, enemigos incluidos. Con dos, por ahí se cuelan naves de allá. A la tercera, su realidad te
+  llama: no hay ruta que elegir, vas con ella y coses seis fallas quedándote encima de cada una. Si
+  lo logras, queda en paz y ya no debe nada. Si caes allá o su mundo se deshace, esa realidad se
+  apaga y la nave no vuelve en lo que queda de la partida. Cambiar de nave entre escenarios baja la
+  cuenta. La tuya y ECLIPSE no le deben nada a nadie.
+- ARREGLADO: después de vencer al Corazón solo se volvía a ofrecer el Corazón. Ahora empieza un
+  viaje nuevo de verdad.
 
 LO NUEVO DE LA VERSIÓN 5.2
 - OCHO NAVES. Cuando se acaba la definitiva TUS OTRAS VERSIONES eliges con cuál sigues volando, y

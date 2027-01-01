@@ -8,6 +8,7 @@
 
 use crate::flota::Form;
 use crate::gfx::*;
+use crate::iconos::{self, draw_icon};
 use crate::juego::*;
 use crate::mejoras::*;
 use crate::zonas::*;
@@ -25,6 +26,8 @@ pub enum Mark {
     Colossus,
     /// Seguiste en otra de tus versiones.
     Ship(Form),
+    /// Pasaste una prueba del Corazón.
+    Crown,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +49,8 @@ pub struct Portrait {
     /// Las naves que dejaste, posadas donde las cambiaste, y en la que terminaste.
     pub ships: Vec<(Vec2, f32, Form, f32)>,
     pub form: Form,
+    /// Las coronas que te ganaste, colgadas de su rama.
+    pub crowns: Vec<(Vec2, f32)>,
 }
 
 struct Dice(u32);
@@ -178,6 +183,17 @@ impl Portrait {
                         t.dots.push((p, 1.0, pal(19), born));
                     }
                     Mark::Colossus => t.fruit(p, out, side, born),
+                    Mark::Crown => {
+                        let q = p + Vec2::from_angle(out) * 0.095;
+                        t.segs.push(Seg {
+                            a: p,
+                            b: q,
+                            w: 1.0,
+                            c: pal(10),
+                            at: born,
+                        });
+                        t.crowns.push((q, born + 0.03));
+                    }
                 }
             }
         }
@@ -296,6 +312,11 @@ impl Portrait {
         for (q, a, f, at) in &self.ships {
             if *at < k {
                 crate::dibujo_dentro::draw_pilot(atlas, *f, put(*q), *a, 0.55, WHITE);
+            }
+        }
+        for (q, at) in &self.crowns {
+            if *at < k {
+                draw_icon(&iconos::CROWN, put(*q), 1.0, Ramp::Gold, 1.0);
             }
         }
         // en la raíz, el punto blanco; en la punta, donde quedó tu nave

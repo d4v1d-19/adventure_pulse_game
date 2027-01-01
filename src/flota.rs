@@ -6,6 +6,7 @@
 //! y un punto débil. Todas reparten más o menos el mismo daño que la tuya, y tus tarjetas sirven en
 //! todas: lo que cambia es a quién le pegas y desde dónde.
 
+use crate::balanza::Guard;
 use crate::criaturas::{Beasts, Pose};
 use crate::dentro::COPIES;
 use crate::dibujo::{disc, line};
@@ -905,6 +906,8 @@ impl Game {
 
     /// Un deseo: lo que más falta te hace, o una cápsula al azar.
     fn grant_wish(&mut self) {
+        self.run.tally.wishes += 1;
+        self.saved_by(Guard::Ship, 1.0);
         let p = self.player;
         let b = self.bounds;
         let kind = if self.hull == 1 && self.wounded() && gen_range(0, 3) == 0 {
@@ -937,6 +940,7 @@ impl Game {
         let q = self.player + vec2(0.0, -16.0);
         if self.wounded() {
             self.hull += 1;
+            self.saved_by(Guard::Ship, 1.0);
             self.run.tally.heals += 1;
             self.float_text(q, "¡ÑAM! +1 CASCO", Ramp::Lime);
             self.snd(Sfx::Repair);

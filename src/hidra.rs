@@ -75,6 +75,8 @@ pub(crate) struct Head {
     pub(crate) grip: Option<Grip>,
     /// Cuánto tarda su muñón en retoñar.
     pub(crate) regrow: f32,
+    /// Era títere y ya no: no pelea, y se le quitó lo podrido.
+    free: bool,
 }
 
 pub struct Hydra {
@@ -88,10 +90,16 @@ pub struct Hydra {
     cuts: u32,
     burnt: u32,
     told: bool,
+    /// Trae coraza: ni las chicas se quedan cortadas, ni el Pulso las quema.
+    iron: bool,
+    warned: bool,
     /// Segundos desde que cayó la última cabeza.
     sink: f32,
     /// Lomos: (lugar en fracciones, tamaño, fase).
     humps: [(Vec2, f32, f32); 3],
+    /// La mueve el Corazón (`invoca.rs`): ni barriles ni muñones.
+    puppet: bool,
+    diving: f32,
 }
 
 fn ease(a: f32, b: f32, x: f32) -> f32 {
@@ -136,6 +144,7 @@ impl Head {
             rise: 0.0,
             grip: None,
             regrow: REGROW,
+            free: false,
         }
     }
 
@@ -279,12 +288,56 @@ impl Hydra {
             cuts: 0,
             burnt: 0,
             told: false,
+            iron: false,
+            warned: false,
             sink: 0.0,
             humps: [
                 (vec2(0.955, 0.20), 62.0, 0.0),
                 (vec2(0.76, 0.60), 40.0, 1.9),
                 (vec2(0.80, 0.93), 50.0, 3.6),
             ],
+            puppet: false,
+            diving: 0.0,
+        }
+    }
+
+    pub fn puppet(&mut self) {
+        self.puppet = true;
+        self.next = 4.4;
+    }
+
+    /// Se va al fondo, entera.
+    pub fn dive(&mut self) {
+        self.diving = self.diving.max(0.01);
+        for n in self.heads.iter_mut() {
+            n.free = true;
+            n.state = Neck::Idle;
+            n.home = n.base + vec2(0.05, 0.34);
+        }
+    }
+
+    /// Le cortaron la arteria a esa cabeza.
+    pub fn let_go(&mut self, i: usize) {
+        if let Some(n) = self.heads.get_mut(i) {
+            n.free = true;
+            n.state = Neck::Idle;
+            n.st = 0.0;
+        }
+    }
+
+    /// Detrás de la nuca, por encima del cuello.
+    pub fn nape_of(&self, i: usize, b: Vec2) -> Option<Vec2> {
+        let n = self.heads.get(i)?;
+        let c = n.along(b, self.t, 0.80);
+        Some(vec2(c.x, c.y - c.z - 5.0))
+    }
+
+    /// Las redondas que ocupa.
+    pub fn body(&self, b: Vec2, v: &mut Vec<(Vec2, f32)>) {
+        for n in self.heads.iter().filter(|n| n.state != Neck::Rise || n.st > 0.9) {
+            v.push((n.pos, 17.0 * n.size));
+            v.push((n.mouth(), 11.0 * n.size));
+            v.extend(n.chain(b, self.t)[2..].iter().map(|c| (c.truncate(), c.z)));
         }
     }
 
@@ -337,7 +390,12 @@ impl Hydra {
             .sum();
         let n = self.left();
         let sub = if self.heads.iter().any(|h| h.state == Neck::Stump) {
-            "¡QUEMA EL MUÑÓN! BARRIL O PULSO".to_string()
+            if self.iron {
+                "¡QUEMA EL MUÑÓN! BARRIL O VOLKÁN"
+            } else {
+                "¡QUEMA EL MUÑÓN! BARRIL O PULSO"
+            }
+            .to_string()
         } else if n == 1 {
             "LE QUEDA 1 CABEZA".to_string()
         } else {
@@ -404,6 +462,10 @@ impl Game {
         let bs = self.bspeed();
         let rage = 1.0 + 0.13 * h.cuts.min(6) as f32;
         h.t += dt;
+        if h.diving > 0.0 {
+            h.diving += dt;
+        }
+        h.iron = self.armored() && !h.puppet;
         if h.heads.is_empty() {
             self.drown_hydra(h, dt);
             return;
@@ -412,10 +474,12 @@ impl Game {
         h.next -= dt * rage;
         if h.next <= 0.0 {
             let idle: Vec<usize> = (0..h.heads.len())
-                .filter(|&i| h.heads[i].state == Neck::Idle && i != h.last)
+                .filter(|&i| h.heads[i].state == Neck::Idle && !h.heads[i].free && i != h.last)
                 .collect();
             let idle = if idle.is_empty() {
-                (0..h.heads.len()).filter(|&i| h.heads[i].state == Neck::Idle).collect()
+                (0..h.heads.len())
+                    .filter(|&i| h.heads[i].state == Neck::Idle && !h.heads[i].free)
+                    .collect()
             } else {
                 idle
             };
@@ -442,15 +506,24 @@ impl Game {
             }
             h.next = gen_range(1.15, 1.7) * if h.left() <= 2 { 0.72 } else { 1.0 };
         }
-        // ── barriles: siempre hay con qué quemar ──
-        h.barrel -= dt;
+        // el fuego de Volkán quema todos los muñones a la vez
+        if self.volkan_burns() {
+            let all: Vec<usize> = (0..h.heads.len())
+                .filter(|&i| h.heads[i].state == Neck::Stump)
+                .collect();
+            for i in all {
+                self.burn_stump(h, i);
+            }
+        }
+        // ── barriles: siempre hay con qué quemar, pero con la coraza puesta llegan menos ──
+        h.barrel -= dt * if self.armored() { 0.6 } else { 1.0 };
         let stump = h
             .heads
             .iter()
             .filter(|n| n.state == Neck::Stump)
             .map(|n| n.pos.y)
             .next();
-        if h.barrel <= 0.0 && self.x.tanks.len() < 3 {
+        if h.barrel <= 0.0 && self.x.tanks.len() < 3 && !h.puppet {
             h.barrel = if stump.is_some() { 3.0 } else { 7.5 };
             let y = stump.unwrap_or_else(|| gen_range(0.2, 0.8) * b.y);
             self.drop_tank(vec2(b.x + 10.0, y.clamp(24.0, b.y - 20.0)));
@@ -688,7 +761,9 @@ impl Game {
         // ── retoños ──
         for i in grown.into_iter().rev() {
             let old = h.heads.remove(i);
-            let room = CROWD.saturating_sub(h.heads.len()).clamp(1, 2);
+            // de una chica sale otra, no dos
+            let most = if old.gen > 0 { 1 } else { 2 };
+            let room = CROWD.saturating_sub(h.heads.len()).clamp(1, most);
             let c = old.pos;
             self.boom(c, 8.0, Ramp::Magenta);
             self.push_wave(c, 1.8, 300.0);
@@ -749,7 +824,7 @@ impl Game {
     fn cut_head(&mut self, h: &mut Hydra, i: usize) {
         let n = &mut h.heads[i];
         let c = n.pos;
-        let small = n.gen > 0;
+        let small = n.gen > 0 && !h.iron;
         n.state = if small { Neck::Burnt } else { Neck::Stump };
         n.st = 0.0;
         n.hp = 0.0;
@@ -772,7 +847,11 @@ impl Game {
             h.told = true;
             self.banner(
                 "CORTASTE UNA CABEZA",
-                "QUEMA EL MUÑÓN O SALDRÁN DOS: BARRIL O PULSO",
+                if h.iron {
+                    "QUEMA EL MUÑÓN O SALDRÁN DOS: BARRIL O VOLKÁN"
+                } else {
+                    "QUEMA EL MUÑÓN O SALDRÁN DOS: BARRIL O PULSO"
+                },
                 Ramp::Gold,
             );
         }
@@ -799,6 +878,7 @@ impl Game {
         let t = h.t;
         let mut cut = None;
         let mut hit = false;
+        let last = self.armored() && h.heads.len() == 1;
         for (i, n) in h.heads.iter_mut().enumerate() {
             if n.state == Neck::Burnt || (n.state == Neck::Rise && n.st < 0.7) {
                 continue;
@@ -824,6 +904,16 @@ impl Game {
             };
             n.hp -= dmg * soft * if skull { 1.0 } else { 0.4 };
             n.hit = 0.05;
+            if last && n.hp < n.max * 0.12 {
+                // la última es inmortal: solo el fuego la acaba
+                n.hp = n.max * 0.12;
+                n.hit = 0.0;
+                self.parts.burst(p, Ramp::Steel, 2, 90.0, 0.2);
+                if !std::mem::replace(&mut h.warned, true) {
+                    self.banner("LA ÚLTIMA ES INMORTAL", "SOLO EL FUEGO LA ACABA", Ramp::Lime);
+                }
+                break;
+            }
             self.parts
                 .burst(p, if skull { Ramp::Lime } else { Ramp::Cyan }, 2, 70.0, 0.25);
             if n.hp <= 0.0 {
@@ -846,7 +936,7 @@ impl Game {
                 continue;
             }
             match n.state {
-                Neck::Stump => self.burn_stump(h, i),
+                Neck::Stump if !h.iron => self.burn_stump(h, i),
                 Neck::Idle | Neck::Attack => {
                     n.hp -= 9.0;
                     n.hit = 0.1;
@@ -891,7 +981,7 @@ impl Game {
 
     pub fn draw_hydra(&self, h: &Hydra, mats: &Mats) {
         let b = self.bounds;
-        let up = ease(0.0, 1.6, h.t) * (1.0 - ease(0.4, 2.4, h.sink));
+        let up = ease(0.0, 1.6, h.t) * (1.0 - ease(0.4, 2.4, h.sink)) * (1.0 - ease(0.2, 1.4, h.diving));
         for (i, (c, r, ph)) in h.humps.iter().enumerate() {
             // suben y bajan, como si nadara en su sitio
             let bob = 0.5 + 0.5 * (h.t * 0.8 + ph).sin();
@@ -919,7 +1009,13 @@ impl Game {
                 continue;
             }
             let (lo, p) = n.pose(b, t, foam);
+            let sick = mats.beasts.sick.get();
+            if n.free {
+                // a esta ya se le quitó
+                mats.beasts.sick.set(Vec4::ZERO);
+            }
             mats.beasts.draw(&mats.beasts.hydra, lo, &p);
+            mats.beasts.sick.set(sick);
         }
     }
 }

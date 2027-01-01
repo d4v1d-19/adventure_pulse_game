@@ -1,6 +1,6 @@
 [package]
 name = "pulso_travesia"
-version = "5.2.0"
+version = "6.0.0"
 edition = "2021"
 description = "Shooter de desplazamiento en pixel art: escenarios, eventos, jefes y rutas al azar (Rust + macroquad)"
 

@@ -35,6 +35,8 @@ pub struct Pilot {
     tell: f32,
     /// Cuánto va a dejar abierto su agujero negro.
     pit: f32,
+    /// Cuándo hizo cuentas por última vez.
+    book: f32,
     meter: Meter,
 }
 
@@ -152,7 +154,12 @@ pub fn zone_called(name: &str) -> Option<Zone> {
 
 impl Game {
     fn bot_start(&mut self) {
+        // con PULSO_TODO=1 (o la vuelta que sea), la partida de quien ya lo tiene todo
+        let all: Option<u32> = std::env::var("PULSO_TODO").ok().and_then(|n| n.parse().ok());
+        let usual: Option<u32> = std::env::var("PULSO_USUAL").ok().and_then(|n| n.parse().ok());
         match drill() {
+            _ if usual.is_some() => self.debug_usual(usual.unwrap_or(1).max(1) - 1),
+            _ if all.is_some() => self.debug_full(drill().unwrap_or(Zone::Heart), all.unwrap_or(1).max(1) - 1),
             Some(z) => self.debug_drill(z),
             None => self.start(),
         }
@@ -221,6 +228,7 @@ impl Game {
                         self.run.mind.worst(),
                         self.run.mind.lean(),
                     );
+                    self.ledger("FIN");
                     println!(
                         "FIN t={:.0} superados={} vuelta={} zona={:?} puntos={} elites={} eventos={} chispas={} tarjetas={} nave={} trampas={}",
                         self.run.time,
@@ -296,6 +304,8 @@ impl Game {
                         self.run.elites,
                         self.run.taken,
                     );
+                    self.ledger("ESCENARIO");
+                    mem.book = self.run.time;
                     let y = std::mem::take(&mut self.run.tally);
                     let big = crate::expediente::SHELL as u32;
                     let mut k: Vec<f32> = y.kills.iter().filter(|k| k.1 >= big).map(|k| k.0).collect();
@@ -339,7 +349,22 @@ impl Game {
                     self.start();
                     return;
                 }
-                if drill().is_some() && self.run.cleared > 3 {
+                if self.run.tally.secs > 60.0 && self.run.time - mem.book > 60.0 {
+                    mem.book = self.run.time;
+                    self.ledger("MINUTO");
+                }
+                if std::env::var("PULSO_CORA").is_ok() && self.run.zone == Zone::Heart {
+                    // solo la pelea con el Corazón, una y otra vez
+                    if self.stage == Stage::Waves && self.stage_t > 20.0 {
+                        self.debug_skip();
+                    }
+                    if self.stage == Stage::Clear {
+                        println!("CORA GANA t={:.0} casco={}/{}", self.run.time, self.hull, self.hull_max);
+                        self.bot_start();
+                        return;
+                    }
+                }
+                if drill().is_some() && self.run.cleared > 3 && std::env::var("PULSO_TODO").is_err() {
                     println!(
                         "PASO EL ENSAYO t={:.0} casco={}/{}",
                         self.run.time, self.hull, self.hull_max
@@ -362,6 +387,50 @@ impl Game {
             Mode::Play if self.duo_fallen() => self.drift_home(),
             _ => {}
         }
+    }
+
+    /// Cuentas de lo que te protege, para medir qué te vuelve invencible.
+    fn ledger(&self, what: &str) {
+        let y = &self.run.tally;
+        let s = y.secs.max(1.0);
+        let pct = |x: f32| x / s * 100.0;
+        println!(
+            "LIBRO {what} candados={:.2} coronas={} pesadas={} calma={:.0} t={:.0} vuelta={} {:?} puntos={} casco={}/{} tarjetas={} chispas={} segundos={:.0} golpes={} escudos={} cascosperdidos={} curas={} pulsos={} capsulas={} deseos={} respiro={:.0}% escudo={:.0}% pulso={:.0}% definitiva={:.0}% fantasma={:.0}% espejo={:.0}% lento={:.0}% seguro={:.0}% roces={} alerta={:.1} perfora={:.2} balas={} fuerza={:.1} aguante={:.1}",
+            y.locked / s,
+            self.balanza.crowns,
+            self.balanza.times,
+            self.balanza.calm,
+            self.run.time,
+            self.run.lap + 1,
+            self.run.zone,
+            self.score,
+            self.hull,
+            self.hull_max,
+            self.run.taken.len(),
+            self.run.sparks,
+            y.secs,
+            self.run.weak.hits.iter().sum::<u32>(),
+            y.shields,
+            y.lost,
+            y.heals,
+            y.waves,
+            y.caps,
+            y.wishes,
+            pct(y.safe[0]),
+            pct(y.safe[1]),
+            pct(y.safe[2]),
+            pct(y.safe[3]),
+            pct(y.ghost),
+            pct(y.mirror),
+            pct(y.slow),
+            pct(y.sure),
+            self.run.grazes,
+            self.run.alert,
+            self.piercing(),
+            y.shots,
+            self.run.power(),
+            self.run.toughness(),
+        );
     }
 
     /// Un cuadro a los mandos: esquiva, apunta y decide cuándo gastar el Pulso y la definitiva.
@@ -453,10 +522,7 @@ impl Game {
         }
         // el pulso, solo cuando la cosa se pone fea
         // la definitiva: contra un jefe, o cuando hay bastante a quién darle
-        if self.ult_ready() && !(DEBUG && std::env::var("PULSO_CINE").is_ok()) {
-            let boss = self.stage == Stage::Boss && self.stage_t > 6.0;
-            self.orden.ulti = boss || self.missile_targets().len() >= 6;
-        }
+        self.bot_powers();
         if self.pit_open() {
             // unos lo cierran pronto y a otros se les olvida
             mem.pit -= if lag.is_some() { 5.0 } else { reflex as f32 } / 60.0;
@@ -476,6 +542,31 @@ impl Game {
         if self.pulse >= 1.0 && self.pulse_stays() && (call || ugly) {
             self.orden.pulso = true;
         }
+    }
+
+    /// Se pone el poder que hace falta, o el más descansado, y lo suelta cuando vale la pena.
+    fn bot_powers(&mut self) {
+        // con PULSO_TERCO siempre usa el mismo, como quien no lee los letreros
+        let stubborn = DEBUG && std::env::var("PULSO_TERCO").is_ok();
+        if self.power.is_none() && self.run.powers.len() > 1 && !stubborn && gen_range(0, 12) == 0 {
+            let want = self.wanted().filter(|u| self.run.owned(*u).is_some());
+            let fresh = self
+                .run
+                .powers
+                .iter()
+                .min_by(|a, c| a.worn.total_cmp(&c.worn))
+                .map(|o| o.ult);
+            if let Some(u) = want.or(fresh) {
+                self.put_on(u);
+            }
+        }
+        if !self.ult_ready() || DEBUG && std::env::var("PULSO_CINE").is_ok() {
+            return;
+        }
+        let boss = self.stage == Stage::Boss && self.stage_t > 6.0;
+        // ya casi llega el jefe: se lo guarda
+        let soon = self.stage == Stage::Waves && waves_len(self.run.zone) - self.stage_t < 22.0;
+        self.orden.ulti = boss || !soon && self.missile_targets().len() >= 6;
     }
 
     /// Lo que un buen compañero hace por el otro: avisarle su carril y mandarle el Pulso a tiempo.
@@ -549,10 +640,20 @@ impl Game {
     fn bot_goal(&self, home: f32) -> Vec2 {
         let p = self.player;
         let b = self.bounds;
-        if let Some(crate::titanes::Titan::Prism(z)) = self.titan.as_deref() {
+        if let Some(q) = self.debt_goal() {
+            // allá hay que pararse sobre las fallas
+            return q;
+        }
+        if let Some(z) = self.prism() {
             if let Some(q) = z.refuge(p) {
                 return q;
             }
+        }
+        if let Some(q) = self.last_boss().and_then(|u| u.refuge(p, b)) {
+            return q;
+        }
+        if let Some(q) = self.echo_at().filter(|q| q.y > 4.0) {
+            return q;
         }
         if let Some(crate::titanes::Titan::Gea(g)) = self.titan.as_deref() {
             if let Some(q) = g.prize() {
@@ -735,10 +836,13 @@ impl Game {
         for h in &self.hazards {
             c += near(seg_dist(p, h.a, h.b), h.r + 3.0);
         }
-        if let Some(crate::titanes::Titan::Prism(z)) = self.titan.as_deref() {
+        if let Some(z) = self.prism() {
             c += if z.risky(p) { 14.0 } else { 0.0 };
         }
-        let gap = self.rift_gap(p, t).min(self.titan_gap(p, t));
+        if let Some(u) = self.last_boss() {
+            c += u.risk(p, t, self.bounds);
+        }
+        let gap = self.rift_gap(p, t).min(self.titan_gap(p, t)).min(self.debt_gap(p));
         if gap < 60.0 {
             c += near(gap, BODY + 1.0) * 1.5;
         }
@@ -822,14 +926,8 @@ impl Game {
     /// Salta a un jefe forjado nuevo.
     pub fn debug_forge(&mut self) {
         use crate::forja::BossKind;
-        loop {
-            let slam = is_key_down(KeyCode::LeftShift);
-            let p = crate::forja::plan(Zone::Rust, 3, slam);
-            if matches!(p.kind, BossKind::Forged(_)) {
-                self.run.boss = p;
-                break;
-            }
-        }
+        self.run.boss = crate::forja::encore(is_key_down(KeyCode::LeftShift));
+        debug_assert!(matches!(self.run.boss.kind, BossKind::Forged(_)));
         self.foes.clear();
         self.boss = None;
         self.titan = None;

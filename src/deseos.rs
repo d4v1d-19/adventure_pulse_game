@@ -195,7 +195,7 @@ impl Game {
         n.phrase += 1;
         let p = n.phrase;
         let me = self.player;
-        let many = 3 + (self.run.depth() * 0.5) as usize;
+        let many = 3 + (self.run.deep() * 0.5) as usize;
         match p % 3 {
             // en fila hacia ti
             0 => {

@@ -207,14 +207,14 @@ impl Game {
                 left = left.saturating_sub(n + 1);
             }
         }
-        // el medidor: qué tan bien predice tus movimientos
+        // el medidor: cuánto de tu expediente tiene ya. Con el 100% y los sellos rotos, se abre
         // (si el consejo de abajo es tan largo que llega hasta aquí, espera a que se vaya)
         let clear = self.tip.as_ref().is_none_or(|(title, sub, _)| {
             let w = txt.width(title, 8).max(txt.width(sub, 8)) + 12.0;
-            (self.screen.x - w) * 0.5 > lx + 14.0 + txt.width("TE LEE 100%", 8)
+            (self.screen.x - w) * 0.5 > lx + 20.0 + txt.width("TE LEE 100%", 8)
         }) && self.cine < 0.3;
         if m.samples > 260 && self.mode == Mode::Play && self.nest.zoom.is_none() && clear {
-            let k = m.reading();
+            let k = self.run.file.share();
             let y = vh - 9.0;
             let on = !m.reads.is_empty() && (self.time * 10.0).fract() < 0.5;
             draw_icon(
@@ -224,18 +224,35 @@ impl Game {
                 Ramp::Red,
                 if on { 1.0 } else { 0.75 },
             );
-            let c = if k > 0.45 {
+            let press = self.pressing();
+            let c = if press && (self.time * 4.0).fract() < 0.5 {
+                WHITE
+            } else if k > 0.75 || press {
                 pal(8)
-            } else if k > 0.25 {
+            } else if k > 0.4 {
                 pal(28)
             } else {
                 pal(21)
             };
-            let s = format!("TE LEE {:.0}%", k * 100.0);
+            // nunca dice 100 antes de tiempo: la última página se cierra al final
+            let pct = if self.run.file.full() {
+                100.0
+            } else {
+                (k * 100.0).floor().min(99.0)
+            };
+            let s = format!("TE LEE {pct:.0}%");
             text(&s, lx + 12.0, y, c);
+            if press {
+                // está apretando: una flecha hacia arriba
+                let ax = (lx + 14.0 + txt.width(&s, 8)).round();
+                for (i, w) in [1.0f32, 3.0, 5.0].into_iter().enumerate() {
+                    draw_rectangle(ax + 2.0 - (w - 1.0) * 0.5, y - 6.0 + i as f32, w, 1.0, c);
+                }
+                draw_rectangle(ax + 1.0, y - 3.0, 3.0, 2.0, c);
+            }
             if self.tip.is_none() {
                 // los consejos largos llegan hasta ahí
-                self.draw_file_pips((lx + 18.0 + txt.width("TE LEE 100%", 8)).round(), y - 5.0);
+                self.draw_file_pips((lx + 24.0 + txt.width("TE LEE 100%", 8)).round(), y - 5.0);
             }
         }
     }
