@@ -7,7 +7,7 @@
 use crate::dibujo::{disc, line, ring};
 use crate::flota::{gray, paint_ship, Form, FORMS};
 use crate::gfx::*;
-use crate::grieta::{Phase, World};
+use crate::grieta::{Phase, World, DUO_RULE};
 use crate::idioma::settled;
 use crate::juego::*;
 use crate::sonido::Sfx;
@@ -33,6 +33,8 @@ const CREASES: [(Vec2, Vec2); 5] = [
     (vec2(0.40, 0.68), vec2(0.72, 0.32)),
 ];
 const SHEET: f32 = 55.0;
+/// Entre dos, lo menos y lo más que se queda en la hoja quien solo vino a acompañar.
+const VISIT: (f32, f32) = (8.0, 30.0);
 /// Qué tan cerca del doblez hay que ir, y qué tan rápido se deja doblar.
 const BEAD_R: f32 = 21.0;
 const BEAD_V: f32 = 125.0;
@@ -211,13 +213,13 @@ fn all_ships() -> bool {
 impl Game {
     // ───────────────────────── la colección ─────────────────────────
 
-    /// ¿Ya vuela contigo? La tuya, siempre. (Entre dos van todas, como antes: allá nadie se queda
-    /// sin con qué ayudar al otro.)
+    /// ¿Ya vuela contigo? La tuya, siempre. Las demás se ganan en su realidad, y entre dos también:
+    /// cada quien las suyas, en su pantalla.
     pub fn owns(&self, f: Form) -> bool {
         match f {
             Form::Own => true,
             Form::Eclipse => self.run.dark == crate::eclipse::Dark::Yours,
-            _ => self.duo_on() || self.run.fleet & (1 << f as u16) != 0 || all_ships(),
+            _ => self.run.fleet & (1 << f as u16) != 0 || all_ships(),
         }
     }
 
@@ -301,13 +303,15 @@ impl Game {
     /// ¿Hay a quién ganarse en esa realidad?
     pub fn meets_in(&self, w: World) -> Option<Form> {
         let f = w.ship()?;
-        (!self.owns(f) && !self.form_lost(f) && !self.duo_on() && !self.rescuing()).then_some(f)
+        (!self.owns(f) && !self.form_lost(f) && !self.rescuing()).then_some(f)
     }
 
     /// Ya estás del otro lado: ahí anda.
     pub fn start_meet(&mut self, w: World) {
         self.rift.meet = None;
+        self.rift.met = false;
         let Some(f) = self.meets_in(w) else { return };
+        self.rift.met = true;
         let b = self.bounds;
         let pos = match w {
             World::War => b * vec2(0.46, 0.5),
@@ -333,6 +337,12 @@ impl Game {
         }
         let Some(mut m) = self.rift.meet.take() else { return };
         let (p, b) = (self.player, self.bounds);
+        // entre dos nadie se detuvo a leer la llegada: pasada la regla del lugar, esto
+        if self.duo_on() && m.won.is_none() && m.t < DUO_RULE && m.t + pdt >= DUO_RULE {
+            if let Some(w) = self.rift.world {
+                self.tip = Some((w.title().1.to_string(), arrival_hint(w).to_string(), 6.0));
+            }
+        }
         m.t += pdt;
         m.cheer = (m.cheer - pdt).max(0.0);
         m.shown += (m.k - m.shown) * (1.0 - (-8.0 * pdt).exp());
@@ -560,11 +570,14 @@ impl Game {
         let t = self.rift.t;
         let done = match &self.rift.meet {
             Some(m) => m.won.is_some_and(|w| w > 2.6),
-            // (ya vas en ella, o no había a quién doblar)
-            None => t > 3.0,
+            // ya vas en ella
+            None if self.rift.met => t > 3.0,
+            // Entre dos, quien ya la tenía vino de visita: acompaña al otro mientras dobla la suya.
+            None => t > VISIT.0 && (!self.mate_away() || t > VISIT.1),
         };
         if done {
-            self.close_rift(true);
+            // (el premio es por doblarla: quien solo vino de visita, entre dos, se va como llegó)
+            self.close_rift(self.rift.met);
         } else if t > SHEET {
             self.banner("SE ACABÓ LA HOJA", "LA GRULLA SE QUEDA SIN DOBLAR", Ramp::Steel);
             self.snd(Sfx::Fading);
@@ -831,6 +844,18 @@ mod tests {
                 assert_eq!(f.realm(), Some(w));
             }
         }
+    }
+
+    /// Entre dos, la realidad a la que se cruza viaja como un número: todas llegan como salieron,
+    /// la A4 incluida (que es donde se gana la GRULLA).
+    #[test]
+    fn cada_realidad_viaja_con_su_numero() {
+        use crate::grieta::WORLDS;
+        for w in WORLDS.iter().copied().chain([World::Page]) {
+            assert_eq!(World::of(w.code()), Some(w), "{w:?}");
+        }
+        assert_eq!(World::Page.code() as usize, WORLDS.len());
+        assert_eq!(World::of(WORLDS.len() as u8 + 1), None);
     }
 
     /// Los dobleces caben en la hoja y ninguno es tan corto que no se vea.

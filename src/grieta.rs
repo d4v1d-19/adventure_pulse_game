@@ -44,6 +44,10 @@ pub enum World {
     Page,
 }
 
+/// Entre dos no hay pausa para mirar: la regla del lugar se lee este rato, y después, si ahí vive
+/// una nave que no tienes, lo que hay que hacer para ganársela.
+pub const DUO_RULE: f32 = 5.0;
+
 pub const WORLDS: [World; 7] = [
     World::Night,
     World::Grid,
@@ -53,6 +57,19 @@ pub const WORLDS: [World; 7] = [
     World::Throne,
     World::Duel,
 ];
+
+impl World {
+    /// El número con que viaja de un jugador al otro: las de siempre, y después la A4.
+    pub fn code(self) -> u8 {
+        WORLDS.iter().position(|w| *w == self).unwrap_or(WORLDS.len()) as u8
+    }
+
+    /// La realidad que nombra ese número.
+    pub fn of(k: u8) -> Option<World> {
+        let k = k as usize;
+        WORLDS.get(k).copied().or((k == WORLDS.len()).then_some(World::Page))
+    }
+}
 
 impl World {
     /// (número de la realidad, qué cambió ahí)
@@ -195,6 +212,8 @@ pub struct Rift {
     pub force: Option<f32>,
     /// Tu otra versión de esta realidad, mientras no te la ganes (`encuentro.rs`).
     pub meet: Option<crate::encuentro::Meet>,
+    /// Al llegar había a quién ganarse.
+    pub met: bool,
 }
 
 /// Tu nave de la otra realidad, cayendo mientras la grieta se cierra.
@@ -292,7 +311,8 @@ impl Game {
         }
         // la A4 también se abre, mientras su nave siga ahí sin doblar
         let mut all = WORLDS.to_vec();
-        if self.page_open() {
+        // (entre dos, también mientras le falte al otro)
+        if self.page_open() || self.mate_folds() {
             all.push(World::Page);
         }
         // las realidades que se apagaron ya no se abren
@@ -441,7 +461,7 @@ impl Game {
                     self.rift.t = 0.0;
                     self.start_meet(w);
                     if self.duo_on() {
-                        self.tip = Some((w.title().1.to_string(), w.rule().to_string(), 6.0));
+                        self.tip = Some((w.title().1.to_string(), w.rule().to_string(), DUO_RULE));
                     } else {
                         // primero, unos segundos para ver dónde caíste
                         self.begin_gaze(crate::mirada::Sight::Arrival(w));

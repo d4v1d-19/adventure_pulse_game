@@ -14,7 +14,7 @@
 
 use crate::flaqueza::Blow;
 use crate::gfx::*;
-use crate::grieta::WORLDS;
+use crate::grieta::World;
 use crate::juego::*;
 use crate::juntos::{flag, Msg, MATE};
 use crate::naves::*;
@@ -687,7 +687,7 @@ impl Game {
                 Running::Dark(Dark { hunt: Hunt::new(n) })
             }
             Dare::Rift(k) => {
-                self.start_rift(WORLDS.get(k as usize).copied());
+                self.start_rift(World::of(k));
                 return;
             }
             Dare::Vista => {

@@ -420,6 +420,9 @@ enlace en la versión web, o con un compañero automático (CON UN ROBOT).
   la llave de tu guardián), EL NÚCLEO VIAJERO (va de una pantalla a la otra), EL CAÑÓN (lo apunta el
   otro con su altura) y EL FARO (se apaga todo y su nave es tu única luz). Las grietas y el mirador
   también se cruzan juntos.
+- **Las naves se ganan igual** (`src/encuentro.rs`). Los dos cruzan a la misma realidad, y ahí cada
+  quien se gana la suya en su pantalla. La A4 se sigue abriendo mientras a alguno le falte doblar
+  la GRULLA.
 - **Jefes partidos** (`src/mitad.rs`). Una mitad para cada quien, y tienen que caer juntas: si una
   cae y la otra no, se levanta. Si la tuya está dormida porque él viene atrasado, tus balas le
   llegan a él.

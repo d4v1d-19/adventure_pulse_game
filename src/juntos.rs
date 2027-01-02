@@ -19,7 +19,7 @@ use crate::definitivas::{Ult, ULTS};
 use crate::flota::Form;
 use crate::forja::{BossKind, BossPlan};
 use crate::gfx::*;
-use crate::grieta::{Phase, WORLDS};
+use crate::grieta::Phase;
 use crate::idioma::{in_english, teach};
 use crate::jefes::Mutation;
 use crate::juego::*;
@@ -136,6 +136,8 @@ pub mod flag {
     pub const READY: u16 = 1 << 12;
     /// Viene bajando a un escenario nuevo.
     pub const LAND: u16 = 1 << 13;
+    /// Todavía le falta doblar la nave de papel: que la A4 siga abriéndose.
+    pub const FOLD: u16 = 1 << 14;
 }
 
 /// Lo que cada quien cuenta de sí unas treinta veces por segundo. Si uno se pierde, no importa.
@@ -967,6 +969,16 @@ impl Game {
         self.duo.as_ref().is_some_and(|d| d.on)
     }
 
+    /// El otro anda del otro lado de una grieta.
+    pub fn mate_away(&self) -> bool {
+        self.duo.as_ref().is_some_and(|d| d.on && d.mate.has(flag::RIFT))
+    }
+
+    /// Al otro todavía le falta doblar la nave de papel.
+    pub fn mate_folds(&self) -> bool {
+        self.duo.as_ref().is_some_and(|d| d.on && d.mate.has(flag::FOLD))
+    }
+
     pub fn mate_name(&self) -> &'static str {
         self.duo.as_ref().map_or("NADIE", |d| d.name())
     }
@@ -1140,6 +1152,7 @@ impl Game {
         set(flag::DOWN, d.fallen.is_some());
         set(flag::RIFT, self.rift.on() || self.nest.busy() || self.x.pocket > 0.0);
         set(flag::LAND, self.stage == Stage::Intro);
+        set(flag::FOLD, self.page_open());
         set(flag::PICK, self.mode == Mode::Pick);
         set(flag::HUSH, d.about());
         set(flag::VISTA, self.stands_still());
@@ -1575,10 +1588,7 @@ impl Game {
             Kind::Cannon => Dare::Cannon((3 + leg / 3).min(6)),
             Kind::Dark => Dare::Dark((3 + leg / 4).min(5)),
             Kind::Vista => Dare::Vista,
-            Kind::Rift => {
-                let w = self.next_world();
-                Dare::Rift(WORLDS.iter().position(|x| *x == w).unwrap_or(0) as u8)
-            }
+            Kind::Rift => Dare::Rift(self.next_world().code()),
         };
         if let Some(d) = &mut self.duo {
             d.both(Msg::Dare(dare));
