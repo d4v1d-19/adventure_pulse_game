@@ -28,6 +28,48 @@ HOW TO PLAY
   down before they leave and you get it back.
 - The Hunt: with plenty of armor, when your shield breaks everyone goes for you for ten seconds. If
   nothing hits you, the shield comes back right away.
+- NEW IN 6.2
+  SHIPS ARE EARNED IN THEIR OWN REALITY. You start with yours only. Each of the others lives beyond
+  a rift and is earned there, like ECLIPSE at the black hole; the task is written under the ship.
+  SLEEPLESS (11:11): catch a golden star and pick the fourth wish, COMPANY. NEON (1982): circle her
+  twice with your trail. MINUTE HAND (0): wind her up with three clockwise laps around her.
+  VETERAN (1914): stay on her wing in the middle of the battle. RAPTOR (65 000 000): shoot down prey
+  for her. MAJESTY (404): win as the final boss. CRANE (A4, a new reality): follow the dotted
+  creases until she is folded. If the rift closes first, she will be there next time. Nothing is
+  saved between runs.
+  THE HANGAR. It opens when you earn a ship. Later, open it whenever you want: pause and tap OPEN THE HANGAR
+  (from another ship, that button takes you back to yours). YOUR OTHER SELVES now calls only the ships you have earned.
+  MINUTE HAND, THE NEW SHIP. From Reality 0. Her clock hands hit twice. If you get hit, her clock
+  goes back two seconds and nothing happened (once every 80 seconds). Standing still, she fires at
+  half rate. She owes her reality nothing: without her, time does not pass there.
+  EVERY SHIP HAS ITS OWN PULSE: the usual wave plus a star shower, a bombing run, a roar, a royal
+  decree (nearby bullets change sides), a flock of cranes, a sweeping light, or time walking with
+  you for five seconds.
+  THE HEART READS EVERY BOSS FIGHT. The red line above the boss bar shows how much of that fight it
+  has read. Until it finishes (about 36 seconds, 22 for the first boss of a run) it will not let
+  the boss fall.
+  FIXED: swapping back and forth between ships repeated the arrival move every time, a free shield.
+  FIXED: in Reality 65 000 000 the meteor could take minutes to land, and in Reality 1914 the
+  flagship could last far too long with a weak ship (your fleet now focuses its fire on what is
+  left if the battle drags on).
+  THE DIGGER: after a minute of fighting, shots on its hull also reach its next armor piece.
+- NEW IN 6.1
+  GEA, THREE REAL SEASONS. Each season is a full fight: summer storms (lightning that walks toward
+  you, with rain), an autumn ring that crumbles into waves of rocks, and winter aurora curtains you
+  cross through the gap while the blizzard pushes you toward her. The eye lasts long enough for you
+  to see it all, however strong you are. If she is the first boss of the run, each season is shorter.
+  LOOKOUTS. Between seasons nobody shoots: the camera pulls back, the sun rises behind the planet
+  and the new season spreads over it. A longer one closes the fight when spring returns.
+  ARRIVING IN ANOTHER REALITY. After crossing a rift there are a few seconds of arrival: the camera
+  pulls back, everything slows down, nobody shoots, and the screen tells you where you are.
+  THE SHIP AT THE BLACK HOLE. When it shows up, a close-up of under seven seconds tells what
+  happened to it.
+  A POWER THE BOSS DOES NOT FEAR NO LONGER KILLS IT. With its armor on, such a power barely
+  scratches it (it still clears bullets). The feared power breaks the armor as before.
+  THE ECHO IS A LOAN. The floating power you get when you lack the right one appears once per fight
+  (now and then against titans and the Heart), hits for less than half and the armor comes back in
+  a few seconds.
+  FIXED: when the camera pulled back, your shots faded before reaching the far side of the screen.
 - NEW IN 6.0
   EVERY BOSS BEFORE THE HEART. The first lap goes through all eleven places, in any order, and each
   one has its own boss. The Heart's door has eleven seals: each boss you beat breaks one. Two extra
@@ -67,7 +109,7 @@ Each player on their own device: two iPhones, two computers, or one of each.
 3. When you see each other, both of you tap LET'S GO!
 If you do not find each other, tap WITH A CODE and read out your four letters. Guest networks keep
 devices apart: share the internet from a phone instead. Nobody around? WITH A ROBOT lets you try it
-with an automatic partner. Both devices need the same version of the game (6.0).
+with an automatic partner. Both devices need the same version of the game (6.2).
 
 Each of you flies on your own screen, but what happens on one changes the other:
 - What gets past you falls on your partner: ships that leave on your left enter their screen.

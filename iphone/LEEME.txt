@@ -48,7 +48,7 @@ Si no se encuentran, toquen CON CÓDIGO y díctense las cuatro letras. En las re
 hoteles, cafés y algunas oficinas) los aparatos no se pueden ver entre sí: ahí sirve compartir
 internet desde un teléfono.
 ¿No hay nadie cerca? Toca CON UN ROBOT y lo pruebas con un compañero automático.
-Los dos necesitan la misma versión del juego (6.0).
+Los dos necesitan la misma versión del juego (6.2).
 
 Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
 - LO QUE SE TE ESCAPA LE CAE AL OTRO. Si una nave se te va por la izquierda, entra a su pantalla.
@@ -66,6 +66,70 @@ Cada quien vuela en su pantalla, pero lo que pasa en una cambia la otra:
   otra no, se vuelve a levantar.
 - EL CORAZÓN los conoce a los dos: el reverso que te manda es el del otro. Y el último latido es
   de los dos: hay que soltar el Pulso a la vez.
+
+LO NUEVO DE LA VERSIÓN 6.2
+- LAS NAVES SE GANAN EN SU REALIDAD. Empiezas solo con la tuya. Cada una de las otras vive del otro
+  lado de una grieta, y ahí es donde se gana, como ECLIPSE en el agujero negro. Al llegar se avisa,
+  y la nave trae escrito debajo qué hay que hacer:
+    DESVELADA (11:11) ....... atrapa una estrella dorada y pide el cuarto deseo: COMPAÑÍA.
+    NEÓN (1982) ............. enciérrala dos veces con tu estela.
+    MINUTERA (0) ............ dale cuerda: tres vueltas a su alrededor, como las agujas.
+    VETERANA (1914) ......... pégate a su ala en plena batalla hasta que te acepte.
+    RAPTORA (65 000 000) .... derriba presas para ella hasta que se llene.
+    MAJESTAD (404) .......... gana siendo tú el jefe final.
+    GRULLA (A4) ............. una realidad nueva: sigue los dobleces punteados hasta armarla.
+  Si la grieta se cierra antes, ahí sigue para la próxima vez. Nada se guarda: la colección es de
+  cada partida.
+- EL HANGAR. Al ganarte una se abre el hangar, por si quieres irte en ella. Después lo abres cuando
+  quieras: en la pausa, toca ABRIR EL HANGAR (desde otra nave, ese botón te regresa a la tuya). Las que no
+  tienes se ven de lejos, con la pista de dónde están; de las realidades que no conoces, ni el
+  nombre. TUS OTRAS VERSIONES llama a pelear solo a las que ya ganaste, y aparece entre las
+  opciones cuando tienes al menos una.
+- MINUTERA, LA NAVE NUEVA. Viene de la Realidad 0, donde el tiempo solo camina si ella vuela. Sus
+  agujas pegan dos veces: al llegar y un momento después. Si te alcanzan, su reloj regresa dos
+  segundos y no pasó nada (una vez cada 80 segundos). Quieta dispara a la mitad. No le debe nada a
+  su realidad: allá, sin ella, el tiempo no pasa.
+- CADA NAVE TIENE SU PULSO. La onda de siempre y, encima, lo suyo: DESVELADA hace llover once
+  estrellas, VETERANA suelta siete bombas al frente, RAPTORA ruge y deshace las balas de enfrente,
+  MAJESTAD decreta que las balas cercanas cambien de bando, GRULLA suelta grullas que se llevan
+  balas, NEÓN barre la pantalla con una luz y MINUTERA hace que el tiempo camine contigo cinco
+  segundos (si te quedas quieto, todo se detiene). La tuya conserva el de siempre y lo carga más
+  rápido; ECLIPSE, su agujero negro.
+- EL CORAZÓN LEE CADA PELEA. Encima de la barra del jefe hay una raya roja: es lo que lleva leído
+  de esa pelea. Mientras no termina (unos 36 segundos; la primera de la partida, 22) no deja caer
+  al jefe: le sostiene lo último de la vida. Y si va atrasado en leerte, el jefe aguanta más.
+  Los colosos, los definitivos y el propio Corazón ya traían su paso y siguen igual.
+- ARREGLADO: ir y venir entre tu nave y otra repetía cada vez la maniobra de llegada (una onda, o
+  tragarse todas las balas) y servía de escudo gratis. Ahora solo sale si llevas un rato en la nave.
+- ARREGLADO: en la Realidad 65 000 000 el meteorito podía tardar minutos en llegar si te quedabas
+  delante de él. Ahora tu nave solo lo empuja hacia el Tiranosaurio, y el universo ayuda cada vez más.
+- ARREGLADO: en la Realidad 1914 la nave insignia podía durar muchísimo con una nave débil. Si la
+  batalla se alarga, tu flota concentra el fuego: primero en los generadores, después en el núcleo.
+- LA EXCAVADORA: pasado un minuto de pelea su coraza se afloja, y lo que le pegas al casco también
+  le llega a la pieza que sigue.
+
+LO NUEVO DE LA VERSIÓN 6.1
+- GEA, TRES ESTACIONES DE VERDAD. Cada estación es una pelea entera. En verano descarga tormentas:
+  rayos que caminan hacia ti, con lluvia. En otoño se le desgrana el anillo en tandas de rocas que
+  barren la pantalla. En invierno cruza el cielo con cortinas de aurora (se pasa por el hueco) y la
+  ventisca te empuja hacia ella. El ojo aguanta lo suficiente para que lo veas todo, por fuerte que
+  vengas. Si es el primer jefe de la partida, cada estación dura menos.
+- MIRADORES. Entre una estación y la siguiente nadie dispara: la cámara se aleja, sale el sol por
+  detrás del planeta y la estación nueva lo va cubriendo. Al final, cuando vuelve la primavera, hay
+  otro más largo.
+- LLEGAR A OTRA REALIDAD. Al cruzar una grieta hay unos segundos de llegada: la cámara se aleja,
+  todo va lento, nadie te dispara ni disparas tú, y abajo se escribe dónde estás y qué cambia ahí.
+  En la 1914, la batalla de las dos flotas sigue a su paso delante de ti.
+- LA NAVE DEL AGUJERO NEGRO. Cuando aparece en el borde, un acercamiento de menos de siete segundos
+  cuenta qué le pasó.
+- UN DEFINITIVO QUE NO ES EL CORRECTO YA NO MATA JEFES. Con la coraza puesta, un poder al que el jefe
+  no le teme apenas la raspa: sigue limpiando balas, pero no lo tumba. El poder al que le teme le
+  quita la coraza como antes, y entonces sí le entra todo.
+- EL ECO ES UN PRÉSTAMO. El poder que baja flotando cuando no tienes el que hace falta sale una sola
+  vez por pelea (con los colosos y el Corazón vuelve cada tanto), pega menos de la mitad que el tuyo
+  y la coraza se rehace en unos segundos. Ganarte el poder de verdad vuelve a valer la pena.
+- ARREGLADO: cuando la cámara se alejaba (jefes colosales, colosos), tus balas se apagaban antes de
+  llegar al fondo de la pantalla. Ahora alcanzan igual y tardan lo mismo en llegar.
 
 LO NUEVO DE LA VERSIÓN 6.0
 - TODOS LOS JEFES ANTES DEL CORAZÓN. La primera vuelta pasa por los once lugares, en el orden que

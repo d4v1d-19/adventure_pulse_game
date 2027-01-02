@@ -306,6 +306,10 @@ impl Game {
         if every(t, dt, 1000.0, when) && !self.hole.freed {
             let d = self.player - c;
             self.hole.relic = Some(d.y.atan2(d.x) + PI * 0.7);
+            if self.run.dark == Dark::Falling && !self.duo_on() {
+                // un acercamiento que cuenta qué le pasó
+                self.begin_gaze(crate::mirada::Sight::Fallen);
+            }
             self.tip = Some(if self.run.dark == Dark::Falling {
                 (
                     "UNA NAVE OSCURA, CONGELADA EN EL BORDE".into(),

@@ -139,7 +139,7 @@ impl World {
     }
 
     /// Cuánto se aleja la cámara.
-    fn zoom(self) -> f32 {
+    pub fn zoom(self) -> f32 {
         match self {
             // que quepan los dos, y se vea lo chico que eres
             World::Duel => 1.8,
@@ -193,6 +193,8 @@ pub struct Rift {
     pub cover: u8,
     /// Solo para pruebas: obliga a dibujar un terreno.
     pub force: Option<f32>,
+    /// Tu otra versión de esta realidad, mientras no te la ganes (`encuentro.rs`).
+    pub meet: Option<crate::encuentro::Meet>,
 }
 
 /// Tu nave de la otra realidad, cayendo mientras la grieta se cierra.
@@ -267,6 +269,9 @@ impl Rift {
         if let Some(w) = &mut self.wreck {
             w.pos *= k;
         }
+        if let Some(m) = &mut self.meet {
+            m.rescale(k);
+        }
     }
 }
 
@@ -279,17 +284,23 @@ impl Game {
             // PULSO_GRIETA=n obliga siempre la misma en las pruebas
             if let Some(w) = std::env::var("PULSO_GRIETA")
                 .ok()
-                .and_then(|n| WORLDS.get(n.parse::<usize>().ok()?).copied())
+                .and_then(|n| n.parse::<usize>().ok())
+                .and_then(|n| WORLDS.get(n).copied().or((n == 7).then_some(World::Page)))
             {
                 return w;
             }
         }
+        // la A4 también se abre, mientras su nave siga ahí sin doblar
+        let mut all = WORLDS.to_vec();
+        if self.page_open() {
+            all.push(World::Page);
+        }
         // las realidades que se apagaron ya no se abren
         let alive = |g: &Game, w: &World| !g.world_dark(*w);
-        if WORLDS.iter().all(|w| self.rift.seen.contains(w) || !alive(self, w)) {
+        if all.iter().all(|w| self.rift.seen.contains(w) || !alive(self, w)) {
             self.rift.seen.clear();
         }
-        let left: Vec<World> = WORLDS
+        let left: Vec<World> = all
             .into_iter()
             .filter(|w| !self.rift.seen.contains(w) && alive(self, w))
             .collect();
@@ -316,6 +327,7 @@ impl Game {
         self.rift.t = 0.0;
         self.rift.edge = 1.04;
         self.rift.seen.push(w);
+        self.run.known |= 1 << w as u16;
         self.rift.count += 1;
         self.rift.cam = self.cam.goal;
         self.run.mind.blink();
@@ -427,7 +439,13 @@ impl Game {
                     self.sweep_away(-1000.0);
                     self.rift.phase = Phase::In;
                     self.rift.t = 0.0;
-                    self.tip = Some((w.title().1.to_string(), w.rule().to_string(), 6.0));
+                    self.start_meet(w);
+                    if self.duo_on() {
+                        self.tip = Some((w.title().1.to_string(), w.rule().to_string(), 6.0));
+                    } else {
+                        // primero, unos segundos para ver dónde caíste
+                        self.begin_gaze(crate::mirada::Sight::Arrival(w));
+                    }
                 }
             }
             Phase::In => match w {
@@ -438,8 +456,8 @@ impl Game {
                 World::Still => self.update_still(dt, pdt),
                 World::Grid => self.update_grid(dt),
                 World::Duel => self.update_duel(dt),
-                // lo que pasa ahí lo lleva el rescate
-                World::Page => {}
+                // si viniste a ayudar, lo que pasa ahí lo lleva el rescate
+                World::Page => self.update_sheet(dt),
             },
             Phase::Close => {
                 let k = (t / SWEEP).min(1.0);
@@ -478,6 +496,7 @@ impl Game {
                     self.dark_goal = self.base_dark();
                     self.rift.phase = Phase::Off;
                     self.rift.world = None;
+                    self.rift.meet = None;
                     self.spawn_t = self.spawn_t.max(1.6);
                     let (say, n) = if self.rift.wreck.take().is_some() {
                         const FELL: [&str; 3] = [
@@ -502,6 +521,7 @@ impl Game {
             }
             Phase::Off => {}
         }
+        self.update_meet(pdt);
     }
 
     fn rift_sparks(&mut self, x: f32, ramp: Ramp, dt: f32) {
@@ -791,7 +811,12 @@ impl Game {
                     bar.ally = ally.map(|x| ("VOLKÁN", x));
                 }
             }
-            World::Page => {}
+            World::Page => {
+                if let Some((k, sub)) = self.sheet_bar() {
+                    bar.fill = Some(k);
+                    bar.sub = sub;
+                }
+            }
         }
         if let Some(x) = &self.run.debt.rescue {
             // viniste a ayudar: arriba va cuánto queda de esta realidad

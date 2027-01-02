@@ -252,7 +252,7 @@ pub struct Power {
     len: f32,
     tick: f32,
     /// Daño por segundo que hace a cada blanco.
-    dps: f32,
+    pub dps: f32,
     data: Data,
 }
 
@@ -324,8 +324,9 @@ impl Game {
             .filter_map(|s| s.fear())
             .filter(|u| self.run.owned(*u).is_none() && !self.spoils.contains(u))
             .collect();
-        // la puerta a tus otras versiones está siempre, hasta que la abras
-        let door = self.run.owned(Ult::Army).is_none();
+        // la puerta a tus otras versiones está siempre, hasta que la abras: pero primero hay que
+        // haberse ganado a alguna en su realidad
+        let door = self.run.owned(Ult::Army).is_none() && self.fleet_count() > 0;
         if !need.is_empty() && self.spoils.len() + (door as usize) < 3 {
             self.earn_ult(need[gen_range(0, need.len())]);
         }
@@ -405,6 +406,7 @@ impl Game {
             && self.alive
             && !self.titan_hush()
             && !self.debut()
+            && !self.gazing()
             && !self.fenix.rising()
             && self.nest.zoom.is_none()
             && self.cut <= 0.0
@@ -482,6 +484,7 @@ impl Game {
         let b = self.bounds;
         let p = self.player;
         self.burst = 0.0;
+        self.fear.lent = false;
         let len = u.len() + 0.6 * (lv - 1.0);
         let data = match u {
             Ult::Hydra => Data::Heads(Box::new(Pack::new(self.aim.cos() > 0.0, false))),
@@ -494,21 +497,28 @@ impl Game {
                 Data::Hole(big.clamp(b * 0.15, b * 0.85), 0.0)
             }
             Ult::Still => Data::Still(0),
-            // las seis que no traes
-            Ult::Army => Data::Army(
-                FORMS
+            // las que ya ganaste y no traes puesta; si no queda ninguna, otro tú en una como la tuya
+            Ult::Army => {
+                let mut all: Vec<Form> = FORMS
                     .into_iter()
                     .filter(|f| *f != self.run.form && self.has_form(*f))
-                    .enumerate()
-                    .map(|(i, form)| Twin {
-                        form,
-                        pos: p + self.ahead(form.slot()),
-                        wait: 0.10 * i as f32,
-                        fire: 0.0,
-                        ang: self.aim,
-                    })
-                    .collect(),
-            ),
+                    .collect();
+                if all.is_empty() {
+                    all.push(Form::Own);
+                }
+                Data::Army(
+                    all.into_iter()
+                        .enumerate()
+                        .map(|(i, form)| Twin {
+                            form,
+                            pos: p + self.ahead(form.slot()),
+                            wait: 0.10 * i as f32,
+                            fire: 0.0,
+                            ang: self.aim,
+                        })
+                        .collect(),
+                )
+            }
             _ => Data::Plain,
         };
         // entre más dura, menos pega por segundo: el total es el mismo
@@ -1003,7 +1013,9 @@ impl Game {
                 crit: 0.0,
                 tint: 3 + f as u8,
             };
+            let first = self.bullets.len();
             self.volley(f, &shot);
+            self.stretch_shots(first);
         }
     }
 

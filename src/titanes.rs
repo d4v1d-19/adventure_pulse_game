@@ -91,14 +91,16 @@ impl Titan {
 impl Game {
     pub fn raise_titan(&mut self, z: Zone, k: f32) {
         let b = self.bounds;
-        let pace = self.run.arms.pace();
+        // (si el Corazón va atrasado en leerte, aguantan más: `read_hold`)
+        let pace = self.run.arms.pace() * self.read_hold();
+        let k = k * (1.0 + 0.5 * (self.read_hold() - 1.0));
         self.titan = Some(Box::new(match z {
             // medidos con el piloto: así alcanzan a enseñar todo lo que saben hacer. Con un mazo
             // fuerte cuenta lo que pegas de verdad, para que no caigan en fila
             Zone::Sea => Titan::Hydra(Hydra::new((k * 1.4).max(pace * HYDRA_SECS / 95.0))),
             Zone::City => Titan::Dragon(Dragon::new(b, (k * 1.35).max(pace * DRAGON_SECS / 134.0))),
             Zone::Crystal => Titan::Prism(Prisma::new(b, k)),
-            _ => Titan::Gea(Gea::new(k)),
+            _ => Titan::Gea(Gea::new(k, self.run.cleared == 0 && self.run.lap == 0)),
         }));
     }
 
@@ -346,16 +348,17 @@ impl Game {
 
     /// Escena de película: dos franjas y las palabras, letra por letra.
     pub fn draw_words(&self, txt: &Txt, mats: &Mats) {
-        let p = match self.titan.as_deref() {
-            Some(Titan::Prism(p)) => p,
+        let (wide, words) = match self.titan.as_deref() {
+            Some(Titan::Prism(p)) => (1.0 - p.white(), p.words()),
+            Some(Titan::Gea(g)) => (g.far(), g.words()),
             Some(Titan::Heart(h)) => return self.draw_file(h, txt, mats),
             _ => return,
         };
         let (vw, vh) = (self.screen.x, self.screen.y);
-        let bar = (vh * 0.075 * (1.0 - p.white())).round();
+        let bar = (vh * 0.075 * wide).round();
         draw_rectangle(0.0, 0.0, vw, bar, pal(25));
         draw_rectangle(0.0, vh - bar, vw, bar, pal(25));
-        let Some((rows, age, k)) = p.words() else { return };
+        let Some((rows, age, k)) = words else { return };
         // en pantallas angostas la letra baja un tamaño
         let size = if rows.iter().any(|r| txt.width(r, 16) > vw - 24.0) {
             8
@@ -428,6 +431,7 @@ impl Game {
     pub fn titan_hush(&self) -> bool {
         match self.titan.as_deref() {
             Some(Titan::Prism(p)) => p.hush(),
+            Some(Titan::Gea(g)) => g.hush(),
             Some(Titan::Heart(h)) => h.hush(),
             Some(Titan::Last(u)) => u.hush(),
             _ => false,

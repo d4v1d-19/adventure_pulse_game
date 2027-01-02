@@ -58,7 +58,7 @@ pub const COMET_ID: usize = CORE_FIRST + BIG_CORES.len();
 pub const MATE_ID: usize = COMET_ID + 1;
 /// Tus otras versiones, y las copias de cada una.
 pub const FORM_FIRST: usize = MATE_ID + 1;
-pub const FORM_COPY_FIRST: usize = FORM_FIRST + 7;
+pub const FORM_COPY_FIRST: usize = FORM_FIRST + 8;
 /// Tinte de las balas que manda el otro contra tu jefe.
 pub const MATE_SHOT: u8 = 10;
 
@@ -688,7 +688,10 @@ pub struct Run {
     /// una).
     pub form: Form,
     pub swaps: u32,
-    pub flown: u8,
+    pub flown: u16,
+    /// Las que ya ganaste en su realidad (un bit cada una), y las realidades en las que ya estuviste.
+    pub fleet: u16,
+    pub known: u16,
     /// La legendaria: si ya la sacaste, cuántas veces abriste su agujero negro y cuántos segundos
     /// en total. De eso se acuerda el Corazón.
     pub dark: crate::eclipse::Dark,
@@ -831,6 +834,8 @@ impl Run {
             form: Form::Own,
             swaps: 0,
             flown: 1,
+            fleet: 0,
+            known: 0,
             dark: Default::default(),
             pits: 0,
             abuse: 0.0,
@@ -954,6 +959,8 @@ pub struct Game {
     pub card: Option<crate::entrada::Card>,
     /// Segundos que le quedan al jefe para arrancar sin que le pegues (`entrada.rs`).
     pub lead: f32,
+    /// Un momento para mirar: el mundo casi se detiene (`mirada.rs`).
+    pub gaze: Option<crate::mirada::Gaze>,
     pub cine: f32,
     pub ritmo: crate::ritmo::Ritmo,
     pub fx: Fx,
@@ -1144,6 +1151,7 @@ impl Game {
             intro: None,
             card: None,
             lead: 0.0,
+            gaze: None,
             cine: 0.0,
             ritmo: Default::default(),
             fx: Fx::default(),
@@ -2368,10 +2376,12 @@ impl Game {
             if k < 0.0 && self.nest.zoom.is_none() {
                 self.rewind(-k * wdt);
             }
-            wdt *= k.max(0.0) * self.rift_tempo(real_dt) * self.fenix.tempo() * self.power_tempo();
+            wdt *= k.max(0.0) * self.rift_tempo(real_dt) * self.fenix.tempo() * self.power_tempo() * self.gaze_tempo();
+            wdt *= self.walk_tempo(real_dt);
         }
         self.time += dt;
         self.update_card(real_dt);
+        self.update_gaze(real_dt);
         self.shake *= (1.0 - real_dt * 7.0).max(0.0);
         self.flash = (self.flash - real_dt * 2.5).max(0.0);
         self.warp = (self.warp - real_dt * 0.5).max(0.0);
@@ -2560,6 +2570,47 @@ impl Game {
         self.stage_t += dt;
         // con la coraza puesta, la cuenta corre a la mitad: venir muy fuerte no la reemplaza
         self.pace = (self.pace + dt / self.boss_pace() * self.dread()).min(0.1);
+        self.tick_read(dt);
+        if DEBUG
+            && self.stage == Stage::Boss
+            && self.stage_t > 240.0
+            && (self.stage_t / 120.0).floor() != ((self.stage_t - dt) / 120.0).floor()
+        {
+            // una pelea que no se acaba: qué está pasando
+            let mut at = Vec::new();
+            if let Some(b) = &self.boss {
+                b.targets(&mut at);
+            }
+            println!(
+                "ATORADO {:.0}s {:?} staging={} debut={} lead={:.1} intro={:?} carta={:?} jefe={:?} vital={:?} blancos={:?} mundo={:?} cam={:.2} yo={:?} miedo={:?}/{:.1} dread={:.2} pace={:.2} fatiga={:.1} grieta={} bolsa={:.1} nave={:?} balas={} ebalas={} titan={} leyendo={} frena={:?}",
+                self.stage_t,
+                self.run.boss.kind,
+                self.staging(),
+                self.debut(),
+                self.lead,
+                self.intro_state(),
+                self.card.is_some(),
+                self.boss.as_ref().map(|b| (b.hp(), b.dead())),
+                self.boss.as_ref().map(|b| b.vital()),
+                at,
+                self.bounds,
+                self.cam.zoom,
+                self.player,
+                self.fear.of,
+                self.fear.open,
+                self.dread(),
+                self.pace,
+                self.fatigue(),
+                self.rift.on(),
+                self.x.pocket,
+                self.run.form,
+                self.bullets.len(),
+                self.ebullets.len(),
+                self.titan.is_some(),
+                self.reading(),
+                (self.cut, self.slowmo, self.paused),
+            );
+        }
         self.run.time += dt;
         self.run.seal_t += dt;
         self.run.clean += dt;
@@ -2842,17 +2893,19 @@ impl Game {
     }
 
     fn spawn_boss(&mut self) {
+        self.start_hold();
         self.pace = 0.1;
         self.lead = 0.0;
         self.burst = 0.0;
         let fury = if self.run.modi == Modifier::Fury { 1.35 } else { 1.0 };
         self.note(&format!(
-            "jefe {:?} {:?} {:.0?} lee {:.2} aprieta {:.2}",
+            "jefe {:?} {:?} {:.0?} lee {:.2} aprieta {:.2} sostiene {:.2}",
             self.run.zone,
             self.run.boss.kind,
             self.run.arms.dealt,
             self.run.file.share(),
-            self.run.file.press
+            self.run.file.press,
+            self.run.file.hold
         ));
         // entre dos, lo que le falta al cuerpo lo tiene su medio núcleo
         let part = if self.duo_on() { 0.78 } else { 1.0 };
@@ -3082,7 +3135,13 @@ impl Game {
             lead = *c;
         }
         // Pulso
-        if self.orden.pulso && self.pulse_ring.is_none() && !self.pit_key() && self.pulse >= 1.0 && !self.debut() {
+        if self.orden.pulso
+            && self.pulse_ring.is_none()
+            && !self.pit_key()
+            && self.pulse >= 1.0
+            && !self.debut()
+            && !self.gazing()
+        {
             self.release_pulse();
         }
         if self.second_wave && self.pulse_ring.is_none() {
@@ -3100,15 +3159,20 @@ impl Game {
     }
 
     fn fire(&mut self, dt: f32) {
-        if self.rift.mute_guns() || self.titan_hush() || self.fenix.rising() || self.debut() {
+        let first = self.bullets.len();
+        if self.rift.mute_guns() || self.titan_hush() || self.fenix.rising() || self.debut() || self.gazing() {
             return;
         }
         // donde el tiempo camina contigo, también lo que tarda en salir una bala
         let dt = if self.rift.is(World::Still) {
             dt * self.rift.still.k
+        } else if self.flota.walk > 0.0 {
+            dt * self.flota.walk_k
         } else {
             dt
         };
+        // la MINUTERA, quieta, dispara a la mitad
+        let dt = if self.clock_idles() { dt * 0.5 } else { dt };
         let rapid = if self.temp(Boost::Rapid) { 1.7 } else { 1.0 };
         let interval = 0.12 / (self.run.rate * rapid);
         let dmg = self.run.damage;
@@ -3247,6 +3311,7 @@ impl Game {
                 }
             }
         }
+        self.stretch_shots(first);
         if self.run.missiles > 0 {
             self.missile_cd -= dt;
             if self.missile_cd <= 0.0 {
@@ -3371,8 +3436,11 @@ impl Game {
         self.run.mind.feel(0.25);
         self.second_wave = self.run.double_wave;
         self.wave_from(self.player);
-        if self.run.form != Form::Eclipse {
-            self.banner("¡PULSO!", "", Ramp::Cyan);
+        // cada nave le pone lo suyo
+        match self.form_pulse() {
+            Some(name) => self.banner(name, "", self.run.form.ramp()),
+            None if self.run.form != Form::Eclipse => self.banner("¡PULSO!", "", Ramp::Cyan),
+            None => {}
         }
     }
 
@@ -3393,6 +3461,9 @@ impl Game {
             self.phased();
         }
         if !self.alive || self.invuln > 0.0 || GOD || self.temp(Boost::Ghost) {
+            return;
+        }
+        if self.form_rewinds() {
             return;
         }
         self.touched();
@@ -5924,12 +5995,22 @@ impl Game {
         };
         if let Some(mut boss) = boss {
             let mut out = std::mem::take(&mut self.boss_out);
-            // por fuerte que vengas, la pelea alcanza a suceder (tu definitiva sí pega completa)
+            // por fuerte que vengas, la pelea alcanza a suceder. Tu definitiva pega completa solo
+            // si es tuya y ya le tumbó la coraza: las demás, y los ecos, van con el mismo freno
             let (was, max) = boss.hp();
             let (heart, whole) = boss.vital();
-            let free = self.tool == Tool::Power && self.burst < BURST;
+            let free = self.tool == Tool::Power && self.burst < BURST && self.unbound();
             let k = if free { 1.0 } else { self.leak() };
-            let hit = boss.hit(p, r, dmg * k * self.fatigue(), &mut out);
+            let mut into = dmg * k * self.fatigue();
+            if self.reading() {
+                // mientras el Corazón lee la pelea, lo último de su vida no se toca
+                let room = (heart - crate::expediente::GATE * whole).max(0.0);
+                if into > room {
+                    into = room;
+                    self.held_up();
+                }
+            }
+            let hit = boss.hit(p, r, into, &mut out);
             // cuenta lo que perdió del total y, si es más, lo que perdió la parte que lo mata
             let took = (was - boss.hp().0).max(0.0) / max.max(1.0);
             let deep = (heart - boss.vital().0).max(0.0) / whole.max(1.0);
@@ -6170,8 +6251,8 @@ impl Game {
         } else {
             BOSS_PACE
         };
-        // con el otro ayudando, cae más rápido
-        secs * if self.mate_helps() { 0.55 } else { 1.0 }
+        // con el otro ayudando, cae más rápido; y si el Corazón va atrasado en leerte, lo sostiene
+        secs * self.read_hold() * if self.mate_helps() { 0.55 } else { 1.0 }
     }
 
     /// Un jefe no puede durar para siempre: pasado un minuto, cada vez aguanta menos.

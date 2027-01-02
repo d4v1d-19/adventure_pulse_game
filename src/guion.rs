@@ -77,7 +77,13 @@ impl Guion {
                     use crate::grieta::WORLDS;
                     g.events.clear();
                     g.foes.clear();
-                    g.debug_rift(WORLDS[arg.parse::<usize>().unwrap_or(0) % WORLDS.len()]);
+                    // (7: la A4, que no está en la lista de siempre)
+                    let n = arg.parse::<usize>().unwrap_or(0);
+                    g.debug_rift(if n == 7 {
+                        crate::grieta::World::Page
+                    } else {
+                        WORLDS[n % WORLDS.len()]
+                    });
                 }
                 "choque" => {
                     if let Some(d) = &mut g.rift.duel {
@@ -105,9 +111,7 @@ impl Guion {
                 "nave" => {
                     use crate::flota::Form;
                     let f = Form::from_id(arg.parse().unwrap_or(0));
-                    if f == Form::Eclipse {
-                        g.run.dark = crate::eclipse::Dark::Yours;
-                    }
+                    g.grant_form(f);
                     g.swap_to(f);
                 }
                 "cambia" => g.orden.cambia = true,
@@ -171,6 +175,12 @@ impl Guion {
                     g.orden.pulso = true;
                 }
                 "abuso" => g.run.abuse = arg.parse().unwrap_or(0.0),
+                // ya las traes todas; o te acabas de ganar una
+                "flota" => crate::flota::FORMS.into_iter().for_each(|f| g.grant_form(f)),
+                "gana" => {
+                    let p = g.player + vec2(40.0, -20.0);
+                    g.earn_form(crate::flota::Form::from_id(arg.parse().unwrap_or(1)), p);
+                }
                 "rescata" => {
                     let p = g.player;
                     g.free_dark(p);

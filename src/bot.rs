@@ -38,7 +38,15 @@ pub struct Pilot {
     /// Cuándo hizo cuentas por última vez.
     book: f32,
     meter: Meter,
+    /// Dónde estaban los blancos la última vez que decidió, y cuándo fue.
+    seen: Vec<Vec2>,
+    seen_t: f32,
 }
+
+/// Segundos de pelea con un jefe tras los que empieza a apuntarle adelantado, y lo rápido que
+/// vuelan sus balas.
+const LEAD_AFTER: f32 = 75.0;
+const SHOT_SPEED: f32 = 340.0;
 
 /// Para comparar naves: lo que pasa en las oleadas y contra los jefes.
 #[derive(Default)]
@@ -287,9 +295,7 @@ impl Game {
                 let gone = self.run.dark == crate::eclipse::Dark::Taken;
                 let order = hangar_order().filter(|f| *f != self.run.form && self.run.time > 0.5);
                 if let Some(f) = order.filter(|f| *f != Form::Eclipse || !gone) {
-                    if f == Form::Eclipse {
-                        self.run.dark = crate::eclipse::Dark::Yours;
-                    }
+                    self.grant_form(f);
                     self.swap_to(f);
                 }
                 if mem.zone != self.run.cleared {
@@ -463,7 +469,32 @@ impl Game {
         let mut best = (f32::MAX, Vec2::ZERO);
         // lo que se hace entre dos va primero
         let both = self.duo_goal(mem.home);
-        let goal = both.unwrap_or_else(|| self.bot_goal(mem.home));
+        let mut goal = both.unwrap_or_else(|| self.bot_goal(mem.home));
+        // Perseguir un blanco que sube y baja es dispararle a donde estuvo. Si la pelea se alarga,
+        // hace lo que haría cualquiera: apuntar a donde va a estar cuando lleguen las balas.
+        let now = self.missile_targets();
+        if self.stage == Stage::Boss && self.stage_t > LEAD_AFTER && both.is_none() {
+            let me = self.player;
+            let aimed = now
+                .iter()
+                .filter(|q| q.x > me.x + 20.0 && (q.y - goal.y).abs() < 0.5)
+                .min_by(|a, c| a.x.total_cmp(&c.x));
+            if let Some(q) = aimed {
+                let was = mem
+                    .seen
+                    .iter()
+                    .min_by(|a, c| a.distance_squared(*q).total_cmp(&c.distance_squared(*q)))
+                    .filter(|o| o.distance(*q) < 10.0);
+                let dt = self.run.time - mem.seen_t;
+                if let (Some(o), true) = (was, dt > 1e-3 && dt < 0.5) {
+                    let fly = (q.x - me.x).max(0.0) / SHOT_SPEED;
+                    let b = self.bounds;
+                    goal.y = (goal.y + (q.y - o.y) / dt * fly).clamp(8.0, b.y - 8.0);
+                }
+            }
+        }
+        mem.seen = now;
+        mem.seen_t = self.run.time;
         // si la pelea se alarga, deja de esconderse en la esquina
         let brave = if self.stage == Stage::Boss {
             1.0 + (self.stage_t / 25.0).min(4.0)
@@ -659,6 +690,10 @@ impl Game {
             if let Some(q) = g.prize() {
                 return q;
             }
+        }
+        if let Some(q) = self.meet_goal().filter(|_| std::env::var("PULSO_SOLO").is_err()) {
+            // ahí anda otra versión suya: va por ella
+            return self.bot_clamp(q);
         }
         if self.rift.is(crate::grieta::World::Night) {
             if let Some(q) = self.rift.night.prize(p) {

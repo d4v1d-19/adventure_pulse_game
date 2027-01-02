@@ -315,6 +315,7 @@ impl Game {
                 glow: 0.0,
             });
             self.banner("EL SUELO ESTÁ TEMBLANDO", "SON PASOS", Ramp::Red);
+            self.note("dinos: llega el rey");
             self.snd(Sfx::Warning);
             self.cam.goal = 1.3;
         }
@@ -334,6 +335,7 @@ impl Game {
                 t: 0.0,
             });
             self.banner("¡EL METEORITO!", "EMPÚJASELO A TIROS", Ramp::Gold);
+            self.note("dinos: el meteorito");
             self.run.mind.say("ESE NO DEBÍA ESTAR AHÍ.");
             self.snd(Sfx::Star);
         }
@@ -349,7 +351,8 @@ impl Game {
             m.vel.y += ((b.y * 0.5 - m.pos.y) * 0.6 - m.vel.y) * (1.0 - (-0.8 * dt).exp());
             if let Some(r) = &d.rex {
                 // el rey no se deja: su rugido lo devuelve
-                if r.act == Act::Roar && r.at > 0.3 {
+                // (pero no para siempre: pasado un rato ya no lo alcanza a frenar)
+                if r.act == Act::Roar && r.at > 0.3 && m.t < 40.0 {
                     m.vel.x -= 82.0 * dt;
                 }
             }
@@ -359,14 +362,17 @@ impl Game {
             if self.alive && gap.length() < near {
                 let out = dir_or(gap, Vec2::NEG_X);
                 self.player = (m.pos + out * near).clamp(vec2(8.0, 14.0), b - vec2(8.0, 6.0));
-                m.vel -= out * vec2(90.0, 30.0) * dt;
+                // (solo se empuja hacia el rey: parado delante no lo frenas, que así se quedaba
+                // atorado minutos enteros)
+                m.vel.x += (-out.x * 90.0 * dt).max(0.0);
+                m.vel.y -= out.y * 30.0 * dt;
             }
             // y te tapa: las balas se quedan en la roca
             let c = m.pos;
             self.ebullets.retain(|e| e.pos.distance(c) > ROCK_R + 1.0);
             if m.t > 27.0 {
-                // si se hace eterno, el universo ayuda
-                m.vel.x += 60.0 * dt;
+                // si se hace eterno, el universo ayuda: cada vez con más ganas
+                m.vel.x += (60.0 + 14.0 * (m.t - 27.0)) * dt;
             }
             if m.pos.x < ROCK_R * 0.6 && m.vel.x < 0.0 {
                 m.vel.x = 20.0;
@@ -399,6 +405,7 @@ impl Game {
             }
         }
         if let Some((p, body)) = impact {
+            self.note("dinos: le pegó el meteorito");
             d.rock = None;
             d.rex = None;
             d.end = 0.01;
@@ -460,6 +467,7 @@ impl Game {
             p.hp > 0.0
         });
         for p in dead {
+            self.meet_meal(p);
             self.boom(p, 7.0, Ramp::Lime);
             self.spawn_gems(p, 3);
             self.add_score(180, p, false);

@@ -432,6 +432,7 @@ impl Game {
                 let mark = |at: f32| v.st >= at && v.st - dt < at;
                 if mark(0.9) {
                     self.banner("ESO NO ERA UNA MONTAÑA", "EL GOLPE LA DESPERTÓ", Ramp::Fire);
+                    self.note("volkan: despierta");
                     self.snd(Sfx::Warning);
                 }
                 if mark(2.2) {
@@ -1046,6 +1047,7 @@ impl Game {
     }
 
     fn fell_volkan(&mut self, v: &mut Volkan) {
+        self.note(&format!("volkan: cae en {:.0}s", v.st));
         let c = v.pos + v.lift(HEART);
         v.state = State::Cooling;
         v.st = 0.0;
@@ -1134,6 +1136,7 @@ impl Game {
         if left == 0 {
             v.bare = 0.01;
             self.banner("SE LE ABRIÓ EL PECHO", "AHÍ LATE: DISPÁRALE", Ramp::Fire);
+            self.note("volkan: pecho abierto");
             self.snd(Sfx::Fuse);
         } else {
             self.float_text(c, if left == 2 { "¡UNA!" } else { "¡DOS!" }, Ramp::Gold);

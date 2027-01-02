@@ -7,7 +7,9 @@
 
 use crate::dibujo::{disc, line, ring};
 use crate::flaqueza::Blow;
+use crate::flota::Form;
 use crate::gfx::*;
+use crate::grieta::World;
 use crate::iconos::{self, draw_icon, Icon};
 use crate::juego::*;
 use crate::mejoras::Boost;
@@ -56,8 +58,10 @@ pub struct Night {
     next: f32,
     phrase: u32,
     golds: u32,
-    /// Los tres deseos, mientras eliges: (segundos que quedan, centro).
+    /// Los tres deseos, mientras eliges: (segundos que quedan, centro). Y cuántos son esta vez:
+    /// en su realidad, si todavía no te la ganas, hay un cuarto.
     wish: Option<(f32, Vec2)>,
+    wishes: usize,
     pub granted: u32,
     /// Amanecer (0..1).
     pub dawn: f32,
@@ -136,7 +140,7 @@ impl Night {
     /// La dorada, si ya viene cayendo; o el deseo que quede más cerca.
     pub fn prize(&self, p: Vec2) -> Option<Vec2> {
         if let Some((_, c)) = self.wish {
-            return (0..3)
+            return (0..self.wishes)
                 .map(|i| wish_at(c, i))
                 .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
         }
@@ -146,7 +150,20 @@ impl Night {
 }
 
 fn wish_at(c: Vec2, i: usize) -> Vec2 {
-    c + Vec2::from_angle(-0.9 + i as f32 * 0.9) * 58.0
+    // el cuarto, que solo sale en su realidad, va del otro lado
+    let a = if i < 3 {
+        -0.9 + i as f32 * 0.9
+    } else {
+        std::f32::consts::PI
+    };
+    c + Vec2::from_angle(a) * 58.0
+}
+
+/// El cuarto deseo: que la que vive ahí se venga contigo.
+const COMPANY: (&str, &Icon, Ramp) = ("COMPAÑÍA", &iconos::NESTED, Ramp::Magenta);
+
+fn wish_look(i: usize) -> (&'static str, &'static Icon, Ramp) {
+    WISHES.get(i).copied().unwrap_or(COMPANY)
 }
 
 impl Game {
@@ -251,6 +268,8 @@ impl Game {
     fn star_fall(&mut self, dt: f32) {
         let b = self.bounds;
         let player = self.player;
+        // en su realidad, si la que vive ahí todavía no va contigo, se puede pedir de deseo
+        let company = self.rift.is(World::Night) && self.meets_in(World::Night).is_some();
         let mut n = std::mem::take(&mut self.rift.night);
         let mut fell = Vec::new();
         let mut caught = None;
@@ -328,6 +347,7 @@ impl Game {
         // el deseo
         if let Some(p) = caught {
             n.wish = Some((7.0, p.clamp(vec2(70.0, 80.0), b - vec2(80.0, 80.0))));
+            n.wishes = 3 + company as usize;
             n.granted += 1;
             self.slowmo = self.slowmo.max(1.0);
             self.flash = 0.5;
@@ -340,10 +360,12 @@ impl Game {
         if let Some((left, c)) = &mut n.wish {
             *left -= dt;
             let c = *c;
-            let pick = (0..3).find(|i| wish_at(c, *i).distance(player) < 15.0);
+            let pick = (0..n.wishes).find(|i| wish_at(c, *i).distance(player) < 15.0);
             if let Some(i) = pick {
                 let p = wish_at(c, i);
                 match i {
+                    // la que vive aquí baja del cielo y se va contigo
+                    3 => self.earn_form(Form::Night, p),
                     0 => self.drop_card(p),
                     1 => {
                         let s = if self.raise_hull() {
@@ -362,7 +384,7 @@ impl Game {
                     }
                 }
                 self.snd(Sfx::Choose);
-                self.parts.ring(p, WISHES[i].2, 40, 130.0, 0.6);
+                self.parts.ring(p, wish_look(i).2, 40, 130.0, 0.6);
                 n.wish = None;
             } else if *left <= 0.0 {
                 n.wish = None;
@@ -672,15 +694,16 @@ impl Game {
             }
         }
         if let Some((left, c)) = n.wish {
-            for (i, (_, icon, ramp)) in WISHES.iter().enumerate() {
+            for i in 0..n.wishes {
+                let (_, icon, ramp) = wish_look(i);
                 let p = wish_at(c, i).floor();
                 let r = 12.0 + (t * 5.0 + i as f32).sin();
                 if left < 2.0 && (t * 8.0).fract() < 0.4 {
                     continue;
                 }
                 disc(p, r + 1.0, pal(25));
-                ring(p, r, ramp_color(*ramp, 0.9));
-                draw_icon(icon, p + 0.5, 1.0, *ramp, 1.0);
+                ring(p, r, ramp_color(ramp, 0.9));
+                draw_icon(icon, p + 0.5, 1.0, ramp, 1.0);
             }
         }
     }
@@ -688,11 +711,12 @@ impl Game {
     /// Los nombres de los deseos (en la capa de textos).
     pub fn draw_night_labels(&self, txt: &Txt) {
         let Some((_, c)) = self.rift.night.wish else { return };
-        for (i, (name, _, ramp)) in WISHES.iter().enumerate() {
+        for i in 0..self.rift.night.wishes {
+            let (name, _, ramp) = wish_look(i);
             let q = self.to_view(wish_at(c, i));
             let x = (q.x - txt.width(name, 8) * 0.5).round();
             txt.draw(name, x + 1.0, q.y + 23.0, 8, pal(25));
-            txt.draw(name, x, q.y + 22.0, 8, ramp_color(*ramp, 0.95));
+            txt.draw(name, x, q.y + 22.0, 8, ramp_color(ramp, 0.95));
         }
     }
 

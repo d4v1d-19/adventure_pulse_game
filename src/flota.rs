@@ -1,7 +1,8 @@
 //! Tus otras versiones: la nave que habrías volado en otra realidad, y cómo se pasa de una a otra.
 //!
-//! Con la habilidad TUS OTRAS VERSIONES llegan seis. Cuando se les acaba el tiempo, el mundo se
-//! detiene y eliges con cuál sigues (`hangar.rs`); la que dejas se va con las demás y vuelve la
+//! Cada una se gana dentro de su propia realidad (`encuentro.rs`) y desde entonces está en el
+//! hangar (`hangar.rs`): ahí el mundo se detiene y eliges con cuál sigues. Con la habilidad TUS
+//! OTRAS VERSIONES llegan a pelear las que ya tienes; la que dejas se va con las demás y vuelve la
 //! próxima vez. Cada una tiene su tamaño y su zona de golpe, dispara a su manera y trae una ventaja
 //! y un punto débil. Todas reparten más o menos el mismo daño que la tuya, y tus tarjetas sirven en
 //! todas: lo que cambia es a quién le pegas y desde dónde.
@@ -9,7 +10,7 @@
 use crate::balanza::Guard;
 use crate::criaturas::{Beasts, Pose};
 use crate::dentro::COPIES;
-use crate::dibujo::{disc, line};
+use crate::dibujo::{disc, line, ring};
 use crate::flaqueza::Blow;
 use crate::gfx::*;
 use crate::juego::*;
@@ -17,7 +18,7 @@ use crate::mejoras::Boost;
 use crate::sonido::Sfx;
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// Cuál nave traes.
@@ -31,11 +32,13 @@ pub enum Form {
     Throne,
     Paper,
     Light,
+    /// La del reloj: viene de donde el tiempo solo camina si alguien vuela.
+    Minute,
     /// La legendaria (`eclipse.rs`).
     Eclipse,
 }
 
-pub const FORMS: [Form; 8] = [
+pub const FORMS: [Form; 9] = [
     Form::Own,
     Form::Night,
     Form::War,
@@ -43,6 +46,7 @@ pub const FORMS: [Form; 8] = [
     Form::Throne,
     Form::Paper,
     Form::Light,
+    Form::Minute,
     Form::Eclipse,
 ];
 
@@ -68,6 +72,15 @@ const DRAG: f32 = 0.9;
 const REACH: f32 = 0.80;
 /// Lo que dura el cambio de una nave a otra.
 const MORPH: f32 = 0.45;
+/// La MINUTERA: segundos que regresa su reloj cuando te alcanzan, cada cuánto puede, y lo que tarda
+/// el segundo golpe de sus agujas.
+pub const REWIND: f32 = 2.0;
+pub const WIND: f32 = 80.0;
+const ECHO: f32 = 0.8;
+/// Su Pulso: segundos que el tiempo camina contigo.
+pub const WALK: f32 = 5.0;
+/// Lo que pega cada uno de sus dos golpes, contra una bala de las de siempre.
+const HAND: f32 = 0.52;
 
 impl Form {
     pub fn from_id(k: u8) -> Form {
@@ -83,6 +96,7 @@ impl Form {
             Form::Throne => "MAJESTAD",
             Form::Paper => "GRULLA",
             Form::Light => "NEÓN",
+            Form::Minute => "MINUTERA",
             Form::Eclipse => "ECLIPSE",
         }
     }
@@ -97,6 +111,7 @@ impl Form {
             Form::Throne => "REALIDAD 404",
             Form::Paper => "REALIDAD A4",
             Form::Light => "REALIDAD 1982",
+            Form::Minute => "REALIDAD 0",
             Form::Eclipse => "REALIDAD SIN SALIDA",
         }
     }
@@ -110,6 +125,7 @@ impl Form {
             Form::Throne => "ALLÁ EL JEFE FINAL ERES TÚ",
             Form::Paper => "LA DOBLASTE EN CLASE",
             Form::Light => "ESTÁ HECHA DE PURA LUZ",
+            Form::Minute => "ALLÁ EL TIEMPO SOLO CAMINA SI ELLA VUELA",
             Form::Eclipse => "TU NAVE: CAYÓ Y AÚN NO TERMINA DE CAER",
         }
     }
@@ -123,6 +139,7 @@ impl Form {
             Form::Throne => "ANILLOS DE BALAS, COMO UN JEFE",
             Form::Paper => "DARDOS QUE VAN Y REGRESAN",
             Form::Light => "RAYOS QUE ATRAVIESAN Y DOBLAN EN ESQUINA",
+            Form::Minute => "AGUJAS QUE PEGAN DOS VECES: AL LLEGAR Y UN MOMENTO DESPUÉS",
             Form::Eclipse => "DOBLE HÉLICE DE LUZ ROBADA",
         }
     }
@@ -136,8 +153,39 @@ impl Form {
             Form::Throne => "LAS BALAS QUE ROZAS SE PONEN DE TU LADO",
             Form::Paper => "ES LA MÁS CHICA Y EL AIRE DE LAS BALAS LA APARTA",
             Form::Light => "AL MOVERTE PINTAS UN MURO QUE AVANZA Y PARA BALAS",
+            Form::Minute => "SI TE ALCANZAN, SU RELOJ REGRESA 2 SEGUNDOS Y NO PASÓ NADA (CADA 80)",
             Form::Eclipse => "SU PULSO ABRE UN AGUJERO NEGRO QUE DURA HASTA QUE LO CIERRES",
         }
+    }
+
+    /// Su Pulso, en una línea (para el hangar).
+    pub fn pulse(self) -> &'static str {
+        match self {
+            Form::Own => "PULSO: LA ONDA DE SIEMPRE",
+            Form::Night => "PULSO: LLUEVEN ONCE ESTRELLAS",
+            Form::War => "PULSO: SIETE BOMBAS AL FRENTE",
+            Form::Dino => "PULSO: UN RUGIDO QUE DESHACE BALAS",
+            Form::Throne => "PULSO: LAS BALAS CAMBIAN DE BANDO",
+            Form::Paper => "PULSO: GRULLAS QUE SE LLEVAN BALAS",
+            Form::Light => "PULSO: UNA LUZ BARRE LA PANTALLA",
+            Form::Minute => "PULSO: EL TIEMPO CAMINA CONTIGO",
+            // (lo suyo ya lo dice su ventaja)
+            Form::Eclipse => "",
+        }
+    }
+
+    /// Cómo se llama ese Pulso cuando lo sueltas.
+    pub fn pulse_name(self) -> Option<&'static str> {
+        Some(match self {
+            Form::Own | Form::Eclipse => return None,
+            Form::Night => "LLUVIA DE ESTRELLAS",
+            Form::War => "BOMBARDEO",
+            Form::Dino => "RUGIDO",
+            Form::Throne => "DECRETO REAL",
+            Form::Paper => "PARVADA",
+            Form::Light => "APAGÓN",
+            Form::Minute => "EL TIEMPO CAMINA CONTIGO",
+        })
     }
 
     pub fn flaw(self) -> &'static str {
@@ -149,6 +197,7 @@ impl Form {
             Form::Throne => "ENORME: ES LA MÁS FÁCIL DE ALCANZAR",
             Form::Paper => "PEGA MENOS, Y EL FUEGO LE QUITA 2 CASCOS",
             Form::Light => "SI TE QUEDAS QUIETO, NO HAY MURO",
+            Form::Minute => "QUIETA DISPARA A LA MITAD: SU RELOJ ANDA CONTIGO",
             Form::Eclipse => "EL CORAZÓN CUENTA CADA SEGUNDO QUE LO USAS",
         }
     }
@@ -163,6 +212,7 @@ impl Form {
             Form::Throne => "CUANDO TE RODEAN",
             Form::Paper => "LLUVIAS DE BALAS",
             Form::Light => "FILAS Y FUEGO DE FRENTE",
+            Form::Minute => "JEFES Y PASILLOS CERRADOS",
             Form::Eclipse => "LO QUE SEA, SI SABES PARAR",
         }
     }
@@ -177,6 +227,7 @@ impl Form {
             Form::Throne => [4, 3, 5],
             Form::Paper => [2, 4, 1],
             Form::Light => [3, 5, 2],
+            Form::Minute => [3, 4, 2],
             Form::Eclipse => [5, 5, 2],
         }
     }
@@ -190,6 +241,7 @@ impl Form {
             Form::Throne => 1.10,
             Form::Paper => 0.78,
             Form::Light => 0.86,
+            Form::Minute => 0.94,
             Form::Eclipse => 1.12,
         }
     }
@@ -197,7 +249,7 @@ impl Form {
     /// Radio del punto que recibe daño: las grandes son más fáciles de alcanzar.
     pub fn hit(self) -> f32 {
         match self {
-            Form::Own | Form::Night | Form::Light | Form::Eclipse => 2.0,
+            Form::Own | Form::Night | Form::Light | Form::Minute | Form::Eclipse => 2.0,
             Form::War => 3.2,
             Form::Dino => 3.0,
             Form::Throne => 4.0,
@@ -216,7 +268,7 @@ impl Form {
             Form::Night => Ramp::Magenta,
             Form::War => Ramp::Red,
             Form::Dino => Ramp::Lime,
-            Form::Throne => Ramp::Gold,
+            Form::Throne | Form::Minute => Ramp::Gold,
             Form::Paper => Ramp::Steel,
             Form::Eclipse => Ramp::Fire,
         }
@@ -232,6 +284,7 @@ impl Form {
             Form::Throne => pal(10),
             Form::Paper => pal(20),
             Form::Light => Color::new(1.0, 0.42, 0.90, 1.0),
+            Form::Minute => Color::new(0.98, 0.88, 0.66, 1.0),
             Form::Eclipse => Color::new(1.0, 0.68, 0.36, 1.0),
         }
     }
@@ -262,6 +315,7 @@ impl Form {
             Form::Throne => 4.0,
             Form::Paper => 1.15,
             Form::Light => 1.2,
+            Form::Minute => 1.25,
             Form::Eclipse => 1.0,
         }
     }
@@ -276,6 +330,7 @@ impl Form {
             Form::Throne => vec2(-52.0, 0.0),
             Form::Paper => vec2(34.0, 26.0),
             Form::Light => vec2(-34.0, -70.0),
+            Form::Minute => vec2(-74.0, -34.0),
             Form::Eclipse => vec2(-74.0, 34.0),
         }
     }
@@ -289,6 +344,7 @@ impl Form {
             Form::Throne => Sfx::Bell,
             Form::Paper => Sfx::Flick,
             Form::Light => Sfx::Neon,
+            Form::Minute => Sfx::Tick,
             Form::Eclipse => Sfx::Zap,
         }
     }
@@ -303,6 +359,7 @@ impl Form {
             Form::Throne => "ESE TRONO ES MÍO.",
             Form::Paper => "TE PUEDO ROMPER CON UN SOPLO.",
             Form::Light => "A ESA LE BUSCO EL INTERRUPTOR.",
+            Form::Minute => "A ESA LE PARO EL RELOJ CUANDO QUIERA.",
             Form::Eclipse => "ESA ES MÍA. DEVUÉLVEMELA.",
         }
     }
@@ -339,6 +396,8 @@ pub enum Shot {
     Ray,
     /// Luz robada: avanza trenzada con su pareja. (`bend` guarda hacia dónde va, y su fase y ancho.)
     Helix,
+    /// Aguja de reloj: donde pega, un momento después vuelve a pegar.
+    Hand,
 }
 
 impl Shot {
@@ -346,6 +405,7 @@ impl Shot {
     pub fn radius(self, age: f32) -> f32 {
         match self {
             Shot::Plain | Shot::Ray => 1.0,
+            Shot::Hand => 1.5,
             Shot::Star | Shot::Dart | Shot::Helix => 2.0,
             Shot::Royal => 2.5,
             Shot::Shell => 3.0,
@@ -386,6 +446,15 @@ struct Bird {
     life: f32,
 }
 
+/// Donde pegó una aguja de la MINUTERA: ahí mismo vuelve a pegar cuando se acaba `t`.
+#[derive(Clone, Copy)]
+struct Tock {
+    pos: Vec2,
+    t: f32,
+    dmg: f32,
+    tool: crate::armas::Tool,
+}
+
 /// Lo que está pasando con la nave que traes. (Cuál es vive en `Run`: se pierde al terminar.)
 pub struct Flota {
     /// De cuál vienes, dónde se quedó y cuánto hace.
@@ -412,14 +481,25 @@ pub struct Flota {
     /// La luz que barre la pantalla al llegar la NEÓN.
     sweep: Option<f32>,
     /// El agujero negro de ECLIPSE; que acaban de rescatarla; cuánto lleva el Corazón arrancándotela
-    /// (0..1), y que en esta pelea ya no vienen las demás.
+    /// (0..1), y que en esta pelea ya no vienen las demás. (`found` vale para cualquiera que acabes
+    /// de ganar: el hangar se abre en ella.)
     pub pit: Option<crate::eclipse::Pit>,
-    pub found: bool,
+    pub found: Option<Form>,
     pub torn: Option<f32>,
     pub sealed: bool,
     /// Qué tan de cerca se ve mientras él decide (0..1).
     pub big: f32,
     spin: f32,
+    /// La MINUTERA: los segundos golpes que faltan; lo que le queda a su cuerda para poder regresar
+    /// el reloj; por dónde has pasado (un punto cada décima) y el camino que acaba de desandar.
+    tocks: Vec<Tock>,
+    pub wind: f32,
+    trail: Vec<Vec2>,
+    trail_t: f32,
+    undone: (Vec<Vec2>, f32),
+    /// Su Pulso: segundos que le quedan al tiempo caminando contigo, y qué tanto camina (0..1).
+    pub walk: f32,
+    pub walk_k: f32,
     /// Para ajustar: veces que sirvió la ventaja, y balas que se llevó por delante.
     pub perks: u32,
     pub saved: u32,
@@ -446,11 +526,18 @@ impl Default for Flota {
             birds: Vec::new(),
             sweep: None,
             pit: None,
-            found: false,
+            found: None,
             torn: None,
             big: 0.0,
             sealed: false,
             spin: 0.0,
+            tocks: Vec::new(),
+            wind: 0.0,
+            trail: Vec::new(),
+            trail_t: 0.0,
+            undone: (Vec::new(), 9.0),
+            walk: 0.0,
+            walk_k: 1.0,
             perks: 0,
             saved: 0,
         }
@@ -464,6 +551,9 @@ impl Flota {
         self.seats.iter_mut().for_each(|s| s.1 *= k);
         self.wall.iter_mut().for_each(|w| w.pos *= k);
         self.birds.iter_mut().for_each(|b| b.pos *= k);
+        self.tocks.iter_mut().for_each(|c| c.pos *= k);
+        self.trail.iter_mut().for_each(|c| *c *= k);
+        self.undone.0.clear();
         if let Some(x) = &mut self.sweep {
             *x *= k.x;
         }
@@ -476,6 +566,10 @@ impl Flota {
     pub fn clear(&mut self) {
         self.wall.clear();
         self.birds.clear();
+        self.tocks.clear();
+        self.trail.clear();
+        self.undone.0.clear();
+        self.walk = 0.0;
         self.sweep = None;
         self.show = None;
         self.pit = None;
@@ -492,7 +586,7 @@ impl Flota {
 }
 
 /// Sin color: así sale en tinta negra.
-fn gray(c: Color) -> Color {
+pub fn gray(c: Color) -> Color {
     let l = (0.34 * c.r + 0.50 * c.g + 0.16 * c.b) * 1.1;
     Color::new(l, l, l * 1.04, c.a)
 }
@@ -526,8 +620,33 @@ pub fn paint_ship(big: &Beasts, f: Form, at: Vec2, ang: f32, g: f32, bank: f32, 
     big.draw(if own { &big.ship } else { &big.fleet }, at, &q);
 }
 
+/// Lo más rápido que puede ir una bala sin saltarse lo que tiene enfrente.
+const FASTEST: f32 = 520.0;
+
 impl Game {
     // ───────────────────────── disparar ─────────────────────────
+
+    /// Cuando la cámara se aleja el mundo es más grande: las balas tienen que alcanzar igual, y tardar
+    /// lo mismo en llegar. Van más rápido (hasta donde no se saltan nada) y lo que falte lo viven
+    /// de más. (Los dardos ya miden su vuelta con el ancho de la pantalla.) `from`: desde cuál de
+    /// tus balas, para las que acaban de salir.
+    pub fn stretch_shots(&mut self, from: usize) {
+        let far = self.cam.zoom;
+        // (con el Corazón no: su reverso te devuelve tus propias balas, y esa pelea está medida con
+        // las de siempre)
+        if far <= 1.0 || self.run.zone == crate::zonas::Zone::Heart {
+            return;
+        }
+        for b in self.bullets.iter_mut().skip(from) {
+            if b.kind == Shot::Dart {
+                continue;
+            }
+            let v = b.vel.length().max(1.0);
+            let fast = (v * far).min(v.max(FASTEST));
+            b.vel *= fast / v;
+            b.life *= v * far / fast;
+        }
+    }
 
     /// Una andanada de la nave `f`.
     pub fn volley(&mut self, f: Form, v: &Volley) {
@@ -659,6 +778,21 @@ impl Game {
                 for i in 0..k {
                     let o = i as f32 - (k - 1) as f32 * 0.5;
                     put(nose(9.0, o * 5.0), v.to, 560.0, 1.3, whole * 0.86 / k as f32, Shot::Ray);
+                }
+            }
+            Form::Minute => {
+                // agujas casi en fila: cada una vale por dos golpes
+                let k = n + v.wide as u32;
+                for i in 0..k {
+                    let o = i as f32 - (k - 1) as f32 * 0.5;
+                    put(
+                        nose(12.0, o * 2.6),
+                        v.to + o * 0.032,
+                        400.0,
+                        1.4,
+                        whole * HAND / k as f32,
+                        Shot::Hand,
+                    );
                 }
             }
         }
@@ -836,6 +970,24 @@ impl Game {
                 self.parts.burst(p, Ramp::Fire, 2, 70.0, 0.22);
                 true
             }
+            Shot::Hand => {
+                // se queda clavada la hora: ahí mismo, un momento después, vuelve a pegar
+                let (dmg, gone) = (b.dmg, b.pierce == 0);
+                if !gone {
+                    b.pierce -= 1;
+                    b.pos += dir_or(b.vel, Vec2::X) * 6.0;
+                }
+                let tool = self.tool;
+                if self.flota.tocks.len() < 90 {
+                    self.flota.tocks.push(Tock {
+                        pos: p,
+                        t: ECHO,
+                        dmg,
+                        tool,
+                    });
+                }
+                gone
+            }
             _ => {
                 if b.pierce == 0 {
                     return true;
@@ -952,6 +1104,44 @@ impl Game {
         self.ring_fx(self.player, 80.0, 0.4, Ramp::Lime);
     }
 
+    /// La MINUTERA: te alcanzaron, pero su reloj regresa dos segundos y estás donde estabas, sin un
+    /// rasguño. (Una vez cada tanto: hay que dejar que se le vuelva a dar cuerda.)
+    pub fn form_rewinds(&mut self) -> bool {
+        if self.run.form != Form::Minute || self.flota.wind > 0.0 || self.barred(Guard::Ship) {
+            return false;
+        }
+        let p = self.player;
+        let path = std::mem::take(&mut self.flota.trail);
+        let to = path.first().copied().unwrap_or(p);
+        let k = &mut self.flota;
+        k.wind = WIND;
+        k.perks += 1;
+        k.saved += 1;
+        k.undone = (path, 0.0);
+        self.player = to;
+        self.invuln = self.invuln.max(1.2);
+        // lo que había ahí y lo que te alcanzó, ya no está
+        let near = move |q: Vec2| q.distance(to) < 44.0 || q.distance(p) < 26.0;
+        self.erase_shots(Ramp::Gold, &near);
+        self.saved_by(Guard::Ship, 1.0);
+        self.slowmo = self.slowmo.max(0.45);
+        self.flash = self.flash.max(0.3);
+        for i in 0..3 {
+            self.ring_fx(to, 70.0 + 50.0 * i as f32, 0.45, Ramp::Gold);
+        }
+        self.parts.burst(p, Ramp::Gold, 26, 130.0, 0.5);
+        self.float_text(to + vec2(0.0, -20.0), "NO PASÓ NADA", Ramp::Gold);
+        self.note("el reloj regresa");
+        self.snd(Sfx::Tick);
+        self.snd(Sfx::Reflect);
+        true
+    }
+
+    /// ¿Está quieta? (Entonces su reloj anda a la mitad, y con él sus disparos.)
+    pub fn clock_idles(&self) -> bool {
+        self.run.form == Form::Minute && self.pvel.length() < 14.0
+    }
+
     /// La plancha del frente y las llamas, antes de ver qué bala te llegó.
     pub fn form_guard(&mut self) {
         let p = self.player;
@@ -1014,6 +1204,36 @@ impl Game {
             if k.plate <= 0.0 && f == Form::War {
                 self.ring_fx(p, 60.0, 0.3, Ramp::Steel);
                 self.snd(Sfx::Dock);
+            }
+        }
+        // ── la MINUTERA: los segundos golpes, la cuerda y el rastro de por dónde pasaste ──
+        k.wind = (k.wind - dt).max(0.0);
+        k.undone.1 += dt;
+        k.trail_t -= dt;
+        if k.trail_t <= 0.0 {
+            k.trail_t = 0.1;
+            k.trail.push(p);
+            let n = (REWIND * 10.0) as usize + 1;
+            if k.trail.len() > n {
+                let extra = k.trail.len() - n;
+                k.trail.drain(..extra);
+            }
+        }
+        let mut due = Vec::new();
+        k.tocks.retain_mut(|c| {
+            c.t -= dt;
+            if c.t <= 0.0 {
+                due.push(*c);
+            }
+            c.t > 0.0
+        });
+        for c in due {
+            let was = std::mem::replace(&mut self.tool, c.tool);
+            let hit = self.hit_at(c.pos, 8.0, c.dmg, self.ahead(Vec2::X));
+            self.tool = was;
+            self.parts.burst(c.pos, Ramp::Gold, if hit { 7 } else { 2 }, 90.0, 0.25);
+            if hit {
+                self.snd(Sfx::Tick);
             }
         }
         // ── el muro ──
@@ -1129,7 +1349,7 @@ impl Game {
         // si traías la oscura con su agujero abierto, se va con ella
         self.flota.pit = None;
         self.run.swaps += 1;
-        self.run.flown |= 1 << f as u8;
+        self.run.flown |= 1 << f as u16;
         set_hitbox(f.hit());
         let k = &mut self.flota;
         k.from = was;
@@ -1138,7 +1358,8 @@ impl Game {
         k.plate = 0.0;
         k.ink = INK;
         k.brush = p;
-        k.show = Some((f, 0.0));
+        // (llega con su maniobra solo si hace rato que no cambias: ir y venir no es un arma)
+        k.show = fresh.then_some((f, 0.0));
         self.invuln = self.invuln.max(if fresh { 2.0 } else { 0.6 });
         // los que te estaban estudiando ya no saben a quién miran
         for e in self.foes.iter_mut() {
@@ -1286,8 +1507,99 @@ impl Game {
                 k.sweep = Some(8.0);
                 self.snd(Sfx::LanceFire);
             }
+            Form::Minute if mark(0.10) && self.can_walk() => {
+                k.walk = WALK;
+                k.walk_k = 1.0;
+                self.float_text(p + vec2(0.0, -34.0), "SI TE QUEDAS QUIETO, TODO SE DETIENE", Ramp::Gold);
+                self.snd(Sfx::Tick);
+                for i in 0..3 {
+                    self.ring_fx(p, 90.0 + 70.0 * i as f32, 0.6, Ramp::Gold);
+                }
+            }
             _ => {}
         }
+    }
+
+    // ───────────────────────── su Pulso ─────────────────────────
+
+    /// El Pulso de cada una: la onda de siempre y, encima, lo suyo (la misma maniobra con la que
+    /// llega). Devuelve cómo se llama. La tuya y la oscura no pasan por aquí.
+    pub fn form_pulse(&mut self) -> Option<&'static str> {
+        let f = self.run.form;
+        let name = f.pulse_name()?;
+        match f {
+            Form::Throne => self.decree(),
+            _ => self.flota.show = Some((f, 0.0)),
+        }
+        Some(name)
+    }
+
+    /// ¿Puede caminar el tiempo contigo? (En su propia realidad ya lo hace; y entre dos, los relojes
+    /// de los dos mundos tienen que ir juntos.)
+    fn can_walk(&self) -> bool {
+        !self.duo_on() && !self.rift.is(crate::grieta::World::Still)
+    }
+
+    /// El decreto de la MAJESTAD: lo que venía hacia ti cambia de bando, y sale un anillo suyo.
+    fn decree(&mut self) {
+        let p = self.player;
+        let pace = self.run.arms.pace();
+        let near = self.missile_targets();
+        let mut turned = Vec::new();
+        self.ebullets.retain(|e| {
+            let take = turned.len() < 70 && !e.drill && e.pos.distance(p) < 190.0;
+            if take {
+                turned.push((e.pos, e.vel));
+            }
+            !take
+        });
+        let royal = |pos: Vec2, vel: Vec2, dmg: f32| {
+            let mut s = Bullet::new(pos, vel, 2.6, dmg);
+            s.kind = Shot::Royal;
+            s.tint = 7;
+            s
+        };
+        for (q, v) in turned {
+            // de vuelta, contra el que quede más cerca
+            let to = near
+                .iter()
+                .min_by(|a, c| a.distance_squared(q).total_cmp(&c.distance_squared(q)));
+            let d = to.map_or(-dir_or(v, Vec2::X), |t| dir_or(*t - q, Vec2::X));
+            self.bullets.push(royal(q, d * 210.0, pace * 0.10));
+            self.parts.burst(q, Ramp::Gold, 2, 60.0, 0.25);
+        }
+        let n = 26;
+        for j in 0..n {
+            let d = Vec2::from_angle(j as f32 / n as f32 * TAU);
+            self.bullets.push(royal(p + d * 14.0, d * 190.0, pace * 0.13));
+        }
+        self.ring_fx(p, 240.0, 0.5, Ramp::Gold);
+        self.shake = self.shake.max(6.0);
+        self.snd(Sfx::Bell);
+    }
+
+    /// Con el Pulso de la MINUTERA el tiempo camina contigo unos segundos, como en su realidad:
+    /// lo que te mueves, y casi nada si te quedas quieto.
+    pub fn walk_tempo(&mut self, real_dt: f32) -> f32 {
+        if self.flota.walk <= 0.0 {
+            return 1.0;
+        }
+        let moved = self.orden.arrastre.length() / real_dt.max(0.004);
+        let keys = if self.orden.dir != Vec2::ZERO { 150.0 } else { 0.0 };
+        let want = (moved.max(keys) / 105.0).clamp(0.04, 1.0);
+        let k = &mut self.flota;
+        k.walk -= real_dt;
+        // arranca de golpe y frena suave, igual que allá
+        let rate = if want > k.walk_k { 22.0 } else { 9.0 };
+        k.walk_k += (want - k.walk_k) * (1.0 - (-rate * real_dt).exp());
+        if k.walk <= 0.0 {
+            k.walk_k = 1.0;
+            let p = self.player;
+            self.ring_fx(p, 160.0, 0.4, Ramp::Gold);
+            self.snd(Sfx::Tick);
+            return 1.0;
+        }
+        k.walk_k
     }
 
     // ───────────────────────── verla ─────────────────────────
@@ -1398,6 +1710,50 @@ impl Game {
                 } else if f <= fill {
                     draw_rectangle(q.x.floor(), q.y.floor(), 1.0, 1.0, alpha(pal(22), 0.8));
                 }
+            }
+        }
+        if k.walk > 0.0 && self.alive {
+            // las doce marcas de su reloj: las que quedan encendidas son los segundos que faltan
+            let gold = Form::Minute.coat();
+            let left = k.walk / WALK;
+            ring(p, 22.0, alpha(gold, 0.30));
+            for i in 0..12 {
+                let u = i as f32 / 12.0;
+                let d = Vec2::from_angle(u * TAU - PI * 0.5);
+                let on = u < left;
+                let (r0, r1) = if i % 3 == 0 { (24.0, 31.0) } else { (26.0, 30.0) };
+                let c = alpha(if on { WHITE } else { gold }, if on { 1.0 } else { 0.42 });
+                line(p + d * r0, p + d * r1, if on { 2.0 } else { 1.0 }, c);
+            }
+            let hand = Vec2::from_angle(left * TAU - PI * 0.5);
+            line(p + hand * 9.0, p + hand * 22.0, 2.0, alpha(gold, 0.9));
+            line(p + hand * 9.0, p + hand * 22.0, 1.0, WHITE);
+        }
+        for c in &k.tocks {
+            // un relojito que se va cerrando sobre la hora
+            let u = (c.t / ECHO).clamp(0.0, 1.0);
+            let q = c.pos.floor();
+            let gold = Form::Minute.coat();
+            ring(q, 3.0 + 4.0 * u, alpha(gold, 0.75 - 0.35 * u));
+            let hand = Vec2::from_angle(-PI * 0.5 - u * TAU) * 4.0;
+            line(q, q + hand, 1.0, alpha(WHITE, 0.9));
+            draw_rectangle(q.x, q.y, 1.0, 1.0, WHITE);
+        }
+        if k.undone.1 < 0.6 && k.undone.0.len() > 1 {
+            // el camino que el reloj desanduvo
+            let u = 1.0 - k.undone.1 / 0.6;
+            let gold = Form::Minute.coat();
+            for (i, w) in k.undone.0.windows(2).enumerate() {
+                if i % 2 == 0 {
+                    line(w[0], w[1], 1.0, alpha(gold, 0.8 * u));
+                }
+            }
+            for (i, q) in k.undone.0.iter().enumerate().filter(|x| x.0 % 5 == 0) {
+                ring(
+                    *q,
+                    5.0 + 4.0 * (1.0 - u),
+                    alpha(gold, 0.5 * u * (0.4 + 0.6 * i as f32 / 20.0)),
+                );
             }
         }
         for w in &k.wall {
@@ -1601,6 +1957,18 @@ impl Game {
                     None => ray(p - d * far, p, k(pal(18))),
                 }
             }
+            Shot::Hand => {
+                // una aguja de acero pavonado con la punta de latón
+                let n = vec2(-d.y, d.x);
+                line(p - d * 9.0, p + d * 2.0, 1.0, k(Color::new(0.56, 0.80, 0.96, 0.95)));
+                draw_triangle(
+                    p + d * 5.0,
+                    p + d * 1.0 + n * 2.0,
+                    p + d * 1.0 - n * 2.0,
+                    k(Form::Minute.coat()),
+                );
+                draw_rectangle(q.x, q.y, 1.0, 1.0, WHITE);
+            }
             Shot::Helix => {
                 // un pedazo de luz con el centro hueco
                 line(p - d * 8.0, p, 3.0, k(Color::new(0.63, 0.18, 0.28, 0.55)));
@@ -1667,6 +2035,8 @@ impl Game {
             Form::War => ("PLANCHA".into(), Some(1.0 - k.plate / PLATE)),
             Form::Dino => (format!("HAMBRE {}/{MEAL}", k.meal), Some(k.meal as f32 / MEAL as f32)),
             Form::Light => ("MURO".into(), Some(k.ink / INK)),
+            Form::Minute if k.wind <= 0.0 => ("CUERDA LISTA".into(), Some(1.0)),
+            Form::Minute => ("CUERDA".into(), Some(1.0 - k.wind / WIND)),
             Form::Eclipse => {
                 let (n, all) = (self.run.abuse, crate::eclipse::LIMIT);
                 (settled(format!("    {n:.0}/{all:.0} S")), Some(n / all))
@@ -1761,7 +2131,7 @@ mod tests {
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(v.windows(2).all(|w| w[0].1 <= w[1].1), "{v:?}");
         assert_eq!(v[0], by(Form::Paper));
-        assert_eq!(v[7], by(Form::Throne));
+        assert_eq!(v[8], by(Form::Throne));
         assert!(FORMS.iter().all(|f| f.graze() > f.hit() + 6.0));
     }
 
@@ -1770,6 +2140,8 @@ mod tests {
     fn los_textos_no_mienten() {
         assert!(Form::Night.perk().contains(&WISH.to_string()));
         assert!(Form::Dino.perk().contains(&MEAL.to_string()));
+        assert!(Form::Minute.perk().contains(&format!("{WIND:.0}")));
+        assert!(Form::Minute.perk().contains(&format!("{REWIND:.0} SEGUNDOS")));
     }
 
     #[test]

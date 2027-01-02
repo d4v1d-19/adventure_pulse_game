@@ -5,10 +5,14 @@
 //! * **Repetir cansa.** Cada vez que sueltas uno, el siguiente cuesta más; mientras usas otro,
 //!   descansa.
 //! * **El miedo.** Desde el segundo jefe todos traen coraza: casi no les entra nada hasta que les
-//!   sueltas el poder al que le temen. Entonces se les cae un rato. Si no lo tienes, pasa flotando
-//!   un eco: una sola vez, pero alcanza.
+//!   sueltas el poder al que le temen. Entonces se les cae un rato. Los demás definitivos, con la
+//!   coraza puesta, apenas la raspan: limpian la pantalla, pero no lo matan.
+//! * **El eco.** Si no tienes el poder que hace falta, pasa flotando un eco: un préstamo. Sale una
+//!   vez por pelea (en las largas, cada tanto), pega menos de la mitad y la coraza se rehace en
+//!   unos segundos. Ganarte el poder de verdad es otra cosa.
 //! * **El Corazón** les teme a los que menos le has enseñado.
 
+use crate::armas::Tool;
 use crate::definitivas::{Power, Ult, TOP, ULTS};
 use crate::dibujo::{disc, frame, ring};
 use crate::forja::BossKind;
@@ -42,6 +46,17 @@ const HEART_ARMOR: f32 = 0.62;
 const BARE: f32 = 1.3;
 /// Segundos que tarda en rehacerse.
 const OPEN: f32 = 26.0;
+/// Lo que pasa de un definitivo al que no le teme, encima de la coraza. Con el Corazón no cambia
+/// nada: él ya tiene sus maneras de castigar al que repite (la balanza, el escudo contra lo que más
+/// usas, el miedo que va rotando), y su pelea está medida con eso.
+const GLANCE: f32 = 0.30;
+const HEART_GLANCE: f32 = 1.0;
+/// Un eco: cuánto pega de lo que pegaría el tuyo, y cuánto tarda la coraza en rehacerse.
+const LENT: f32 = 0.45;
+const LENT_OPEN: f32 = 5.0;
+/// Cuándo pasa el primero, y cada cuánto vuelve en las peleas largas.
+const ECHO_AT: f32 = 14.0;
+const ECHO_AGAIN: f32 = 48.0;
 
 impl Ult {
     /// Cuánto más cuesta por cada punto de cansancio.
@@ -124,6 +139,8 @@ pub struct Fear {
     /// Con el botón de cambiar ya pasaste por el que hace falta.
     shown: f32,
     told: bool,
+    /// El que anda suelto es prestado.
+    pub lent: bool,
 }
 
 impl Run {
@@ -212,7 +229,7 @@ impl Game {
         };
         self.fear = Fear {
             of,
-            echo_t: 11.0,
+            echo_t: ECHO_AT,
             ..Default::default()
         };
     }
@@ -255,11 +272,24 @@ impl Game {
             1.0
         } else if self.fear.open > 0.0 {
             BARE
-        } else if self.run.zone == Zone::Heart {
-            HEART_ARMOR
         } else {
-            ARMOR
+            let (armor, glance) = if self.run.zone == Zone::Heart {
+                (HEART_ARMOR, HEART_GLANCE)
+            } else {
+                (ARMOR, GLANCE)
+            };
+            // un definitivo al que no le teme apenas la raspa
+            if self.tool == Tool::Power {
+                armor * glance
+            } else {
+                armor
+            }
         }
+    }
+
+    /// El definitivo que anda suelto entra sin freno: es tuyo y ya le tumbó la coraza.
+    pub fn unbound(&self) -> bool {
+        !self.fear.lent && !self.armored()
     }
 
     /// El poder al que le teme, si está saliendo ahora mismo.
@@ -284,7 +314,8 @@ impl Game {
             if self.fear.open <= 0.0 {
                 self.break_armor(of);
             }
-            self.fear.open = self.fear.open.max(OPEN);
+            let open = if self.fear.lent { LENT_OPEN } else { OPEN };
+            self.fear.open = self.fear.open.max(open);
         } else if self.fear.open > 0.0 {
             self.fear.open -= dt;
             if self.fear.open <= 0.0 {
@@ -311,7 +342,12 @@ impl Game {
         if self.run.owned(of).is_none() && self.fear.echo.is_none() && self.fear.open < 6.0 {
             self.fear.echo_t -= dt;
             if self.fear.echo_t <= 0.0 {
-                self.fear.echo_t = 20.0;
+                // uno por pelea; con los colosos y el Corazón, que duran, vuelve cada tanto
+                self.fear.echo_t = if self.titan.is_some() {
+                    ECHO_AGAIN
+                } else {
+                    f32::INFINITY
+                };
                 let b = self.bounds;
                 self.fear.echo = Some(Echo {
                     ult: of,
@@ -319,7 +355,7 @@ impl Game {
                     t: 0.0,
                     held: false,
                 });
-                self.banner("UN ECO", "AGÁRRALO: UNA SOLA VEZ, PERO ALCANZA", of.ramp());
+                self.banner("UN ECO", "UN PODER PRESTADO: LE ABRE LA CORAZA UN MOMENTO", of.ramp());
                 self.snd(Sfx::Star);
             }
         }
@@ -366,7 +402,6 @@ impl Game {
     fn mend_armor(&mut self) {
         self.fear.open = 0.0;
         self.fear.flash = 0.8;
-        self.fear.echo_t = self.fear.echo_t.min(8.0);
         if self.run.zone == Zone::Heart {
             self.fear.of = self.heart_fear(self.fear.of);
             self.run.mind.say("ESE YA ME LO APRENDÍ.");
@@ -409,6 +444,11 @@ impl Game {
                 self.float_text(self.player + vec2(0.0, -18.0), e.ult.name(), e.ult.ramp());
                 self.cut_tag = Some("UN ECO");
                 self.release(e.ult, 1.0);
+                // prestado: pega menos, y la coraza se rehace pronto
+                self.fear.lent = true;
+                if let Some(w) = &mut self.power {
+                    w.dps *= LENT;
+                }
                 return;
             }
         } else {
@@ -768,7 +808,7 @@ pub fn table(spoils: &[Ult], run: &Run) -> Vec<(Ult, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sellos::{seals, Seal};
+    use crate::sellos::seals;
 
     #[test]
     fn todo_poder_le_sirve_a_alguien() {

@@ -5,6 +5,11 @@
 //! el manto y al final el núcleo. En cada capa hay un nervio que la mantiene enojada; en la última,
 //! detrás del nervio, está la semilla del mundo. Afuera, con cada capa que pierde, cambia de
 //! estación: verano, otoño, invierno... y cuando te llevas la semilla, primavera.
+//!
+//! Cada estación es una pelea de verdad: el ojo aguanta lo suficiente para que alcance a hacer todo
+//! lo suyo (tormentas en verano, el anillo que se desgrana en otoño, auroras y ventisca en
+//! invierno). Y entre una y otra hay un mirador: la cámara se aleja, nadie dispara, sale el sol
+//! por detrás del planeta y la estación nueva lo va cubriendo. Al final, otro más largo.
 
 use crate::alterno::AltLook;
 use crate::criaturas::Pose;
@@ -29,6 +34,8 @@ enum Stage {
     Inside,
     /// Sales disparado.
     Out,
+    /// Un rato para verla cambiar de estación, de lejos.
+    Vista,
     /// Vuelve a dormirse.
     Dream,
 }
@@ -44,6 +51,21 @@ enum Act {
     Moon,
     /// Lo que cae en esa estación.
     Weather,
+    /// Rayos que caminan hacia ti, y lluvia.
+    Storm,
+    /// El anillo de pedazos se desgrana sobre ti.
+    Ring,
+    /// Cortinas de luz que barren el cielo: hay que pasar por el hueco.
+    Aurora,
+}
+
+/// Una cortina de aurora: avanza hacia la izquierda con un hueco que sube y baja.
+struct Curtain {
+    x: f32,
+    t: f32,
+    warn: f32,
+    ph: f32,
+    ramp: Ramp,
 }
 
 struct Vine {
@@ -98,8 +120,47 @@ pub struct Gea {
     hit: f32,
     /// Chorros de lava del manto: (x, desde arriba, aviso, vida).
     jets: Vec<(f32, bool, f32, f32)>,
+    curtains: Vec<Curtain>,
+    /// Por dónde empieza el hueco de las cortinas de esta vez.
+    veil: f32,
+    /// Qué tan metido está el mirador (0..1), cuánta aurora hay y qué tan alto va el sol.
+    vista: f32,
+    aurora: f32,
+    sun: f32,
+    /// Es el primer jefe de la partida: todo un poco más corto.
+    first: bool,
     done: bool,
 }
+
+/// Segundos que aguanta el ojo en cada estación, por fuerte que vengas.
+const SPAN: [f32; 3] = [15.0, 18.0, 21.0];
+/// Si es el primer jefe de la partida, cada estación dura esta parte: se ve todo, pero más corto.
+const FIRST: f32 = 0.58;
+/// Lo que dura el mirador entre estaciones, y el del final.
+const VISTA: f32 = 7.4;
+const DREAM: f32 = 10.6;
+/// Qué hace en cada estación, en orden: primero lo nuevo de esa estación.
+const SUMMER: [Act; 5] = [Act::Weather, Act::Vines, Act::Storm, Act::Gaze, Act::Moon];
+const AUTUMN: [Act; 6] = [Act::Ring, Act::Weather, Act::Gaze, Act::Vines, Act::Storm, Act::Moon];
+const WINTER: [Act; 6] = [Act::Aurora, Act::Weather, Act::Gaze, Act::Ring, Act::Vines, Act::Aurora];
+/// Lo que se lee en cada mirador: (segundo, renglones).
+const WORDS: [[(f32, [&str; 2]); 2]; 3] = [
+    [
+        (1.0, ["LE ARRANCASTE EL VERANO...", ""]),
+        (3.6, ["...Y ELLA LO CONVIRTIÓ", "EN OTOÑO."]),
+    ],
+    [
+        (1.0, ["CADA CAPA QUE PIERDE", "LA DEJA MÁS FRÍA..."]),
+        (3.6, ["...Y MÁS HERMOSA.", ""]),
+    ],
+    [
+        (1.2, ["LA SEMILLA NO ERA UN TESORO.", ""]),
+        (4.6, ["ERA SU MANERA", "DE VOLVER A EMPEZAR."]),
+    ],
+];
+/// Alto del hueco de una cortina, y a qué paso avanza.
+const GAP: f32 = 54.0;
+const SWEEP: f32 = 44.0;
 
 const LAYERS: [(&str, &str); 3] = [
     ("LA CORTEZA", "SIGUE LAS RAÍCES HASTA EL NERVIO"),
@@ -136,7 +197,7 @@ impl Vine {
 }
 
 impl Gea {
-    pub fn new(k: f32) -> Gea {
+    pub fn new(k: f32, first: bool) -> Gea {
         let hp = 27.0 * k;
         Gea {
             k,
@@ -154,7 +215,7 @@ impl Gea {
             season: 0.0,
             act: Act::Rest,
             at: 0.0,
-            turn: gen_range(0, 4) as u32,
+            turn: 0,
             aim: 0.0,
             vines: Vec::new(),
             moons: [
@@ -176,8 +237,56 @@ impl Gea {
             alarm: 0.0,
             hit: 0.0,
             jets: Vec::new(),
+            curtains: Vec::new(),
+            veil: 0.0,
+            vista: 0.0,
+            aurora: 0.0,
+            sun: 0.0,
+            first,
             done: false,
         }
+    }
+
+    /// Lo que aguanta el ojo de esta estación.
+    fn span(&self) -> f32 {
+        SPAN[self.layer.min(2)] * if self.first { FIRST } else { 1.0 }
+    }
+
+    /// De aquí no baja todavía: la pelea alcanza a suceder.
+    fn floor(&self) -> f32 {
+        if self.stage == Stage::Fight {
+            self.max * (1.0 - self.st / self.span()).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Un rato para mirar: nadie dispara.
+    pub fn hush(&self) -> bool {
+        matches!(self.stage, Stage::Vista | Stage::Dream)
+    }
+
+    /// Qué tan metido está el mirador (para las franjas de cine).
+    pub fn far(&self) -> f32 {
+        self.vista
+    }
+
+    /// Qué se lee ahora: renglones, segundos desde que empezó y opacidad.
+    pub fn words(&self) -> Option<([&'static str; 2], f32, f32)> {
+        let (set, end) = match self.stage {
+            Stage::Vista => (&WORDS[(self.layer.max(1) - 1).min(1)], VISTA - 1.5),
+            Stage::Dream => (&WORDS[2], 7.6),
+            _ => return None,
+        };
+        let i = (0..2).rev().find(|i| self.st >= set[*i].0)?;
+        let (at, rows) = set[i];
+        let until = if i == 0 { set[1].0 } else { end };
+        (self.st < until).then_some((rows, self.st - at, 1.0 - ease(until - 0.5, until, self.st)))
+    }
+
+    /// Dónde está el hueco de una cortina.
+    fn gap_at(c: &Curtain, h: f32) -> f32 {
+        h * (0.5 + 0.30 * (c.ph + 0.55 * c.t).sin())
     }
 
     pub fn rescale(&mut self, k: Vec2) {
@@ -191,6 +300,9 @@ impl Gea {
         }
         for j in self.jets.iter_mut() {
             j.0 *= k.x;
+        }
+        for c in self.curtains.iter_mut() {
+            c.x *= k.x;
         }
         if let Some(n) = &mut self.nerve {
             n.pos *= k;
@@ -212,13 +324,17 @@ impl Gea {
     /// Para pruebas.
     pub fn debug_end(&mut self) {
         match self.stage {
-            Stage::Fight => self.hp = 0.0,
+            Stage::Fight => {
+                self.st = 99.0;
+                self.hp = 0.0;
+            }
             Stage::Inside => {
                 self.st = self.st.max(6.0);
                 if let Some(n) = &mut self.nerve {
                     n.hp = 0.0;
                 }
             }
+            Stage::Vista => self.st = self.st.max(VISTA - 1.3),
             _ => {}
         }
     }
@@ -286,6 +402,8 @@ impl Gea {
             id: crate::suelos::FIRST + 5.0,
             mood: vec4(self.pos.x, self.pos.y, self.r, self.lid),
             mood2: vec4(self.look.x, self.look.y, self.season, self.mad),
+            // aquí no hay grieta que pintar: el tinte lleva el mirador, la aurora y el sol
+            tint: vec3(self.vista, self.aurora, self.sun),
             ..base
         })
     }
@@ -294,7 +412,7 @@ impl Gea {
         let total = 3.0 * self.max + 3.0 * self.nerve_hp();
         let later = (2 - self.layer.min(2)) as f32 * (self.max + self.nerve_hp());
         let (now, sub) = match self.stage {
-            Stage::Rise => (self.max + self.nerve_hp(), ""),
+            Stage::Rise | Stage::Vista => (self.max + self.nerve_hp(), ""),
             Stage::Fight => (
                 self.hp.max(0.0) + self.nerve_hp(),
                 if self.lid > 0.6 {
@@ -394,6 +512,9 @@ impl Game {
         self.x.tanks.clear();
         g.vines.clear();
         g.jets.clear();
+        g.curtains.clear();
+        self.strikes.clear();
+        self.wind = Vec2::ZERO;
     }
 
     pub fn update_gea(&mut self, g: &mut Gea, dt: f32) {
@@ -415,8 +536,21 @@ impl Game {
         } else {
             g.layer.min(2) as f32
         };
-        if !g.inside() {
-            g.season += (season - g.season).clamp(-dt * 0.8, dt * 0.8);
+        // (al salir se queda como estaba: el cambio se ve completo desde el mirador)
+        let rate = match g.stage {
+            Stage::Vista | Stage::Dream => 0.27,
+            Stage::Out | Stage::Inside | Stage::Drag => 0.0,
+            _ => 0.8,
+        };
+        g.season += (season - g.season).clamp(-dt * rate, dt * rate);
+        if !matches!(g.stage, Stage::Fight) {
+            self.wind = Vec2::ZERO;
+        }
+        if matches!(g.stage, Stage::Vista | Stage::Dream | Stage::Out) {
+            for m in g.moons.iter_mut() {
+                m.ang += dt * 0.62;
+                m.gone -= dt * 4.0;
+            }
         }
         match g.stage {
             Stage::Rise => {
@@ -528,34 +662,97 @@ impl Game {
                         self.meteors.clear();
                         go(g, Stage::Dream);
                     }
-                } else if st > 1.4 {
-                    if g.lid <= 0.0 {
-                        let (a, z) = if g.layer == 1 {
-                            ("OTOÑO", "SE LE CAEN LAS HOJAS, NO LAS GANAS")
-                        } else {
-                            ("INVIERNO", "LO ÚLTIMO QUE LE QUEDA ES EL FRÍO")
-                        };
-                        self.banner(a, z, if g.layer == 1 { Ramp::Fire } else { Ramp::Steel });
+                } else if st > 1.25 {
+                    self.gea_wipe(g);
+                    self.banners.clear();
+                    self.tip = None;
+                    go(g, Stage::Vista);
+                }
+            }
+            Stage::Vista => {
+                // de lejos: se ve entera, con su sol y sus lunas, mientras cambia de estación
+                self.invuln = self.invuln.max(0.15);
+                let k = ease(0.0, 1.5, st) * (1.0 - ease(VISTA - 1.4, VISTA - 0.2, st));
+                g.vista = k;
+                g.sun = ease(0.4, 5.0, st);
+                let cold = if g.layer >= 2 { 1.0 } else { 0.3 };
+                g.aurora = cold * ease(2.2, 4.6, st) * (1.0 - ease(VISTA - 1.0, VISTA, st));
+                g.r = size * (1.0 - 0.38 * k);
+                g.pos = home.lerp(b * vec2(0.60, 0.44), k) + vec2(0.0, 3.0 * (g.t * 0.7).sin());
+                g.mad *= 1.0 - (2.0 * dt).min(1.0);
+                g.look *= 1.0 - (2.0 * dt).min(1.0);
+                self.cam.goal = crate::titanes::Titan::zoom(crate::zonas::Zone::Eden) * (1.0 + 0.30 * k);
+                self.cam.rate = 0.9;
+                if mark(0.25) {
+                    self.snd(Sfx::Star);
+                    self.push_wave(g.pos, 1.6, 300.0);
+                }
+                for set in WORDS[(g.layer.max(1) - 1).min(1)] {
+                    if mark(set.0) {
+                        self.snd(Sfx::Card);
                     }
-                    g.lid = ease(1.4, 2.2, st).max(0.001);
-                    if st > 2.4 {
-                        g.hp = g.max;
-                        g.act = Act::Rest;
-                        g.at = 0.0;
-                        go(g, Stage::Fight);
-                    }
+                }
+                // lo que trae el viento de la estación que llega
+                if gen_range(0.0, 1.0) < dt * 26.0 * k {
+                    let a = gen_range(0.0, TAU);
+                    let q = g.pos + Vec2::from_angle(a) * g.r * gen_range(1.02, 1.5);
+                    let c = if g.layer == 1 {
+                        [Ramp::Fire, Ramp::Gold][gen_range(0, 2)]
+                    } else {
+                        [Ramp::Steel, Ramp::Cyan][gen_range(0, 2)]
+                    };
+                    let v = vec2(-gen_range(8.0, 26.0), gen_range(-8.0, 12.0));
+                    self.parts.spark(q, v, 1.6, 0.3, c, 1, true);
+                }
+                if mark(VISTA - 1.3) {
+                    let (a, z, c) = if g.layer == 1 {
+                        ("OTOÑO", "SE LE CAEN LAS HOJAS, NO LAS GANAS", Ramp::Fire)
+                    } else {
+                        ("INVIERNO", "LO ÚLTIMO QUE LE QUEDA ES EL FRÍO", Ramp::Steel)
+                    };
+                    self.announce(a, z, c);
+                    self.snd(Sfx::Warning);
+                }
+                g.lid = ease(VISTA - 1.1, VISTA - 0.3, st);
+                if st > VISTA {
+                    g.vista = 0.0;
+                    g.aurora = 0.0;
+                    g.r = size;
+                    g.pos = home;
+                    g.hp = g.max;
+                    g.turn = 0;
+                    g.act = Act::Rest;
+                    g.at = 0.0;
+                    go(g, Stage::Fight);
                 }
             }
             Stage::Dream => {
+                // el último mirador: la primavera la cubre entera mientras se duerme
                 self.invuln = self.invuln.max(0.15);
-                g.pos = home + vec2(0.0, 4.0 * (g.t * 0.7).sin());
-                g.r = size;
+                let k = ease(0.0, 1.8, st) * (1.0 - ease(DREAM - 1.8, DREAM - 0.3, st));
+                g.vista = k;
+                g.sun = ease(0.3, 6.0, st);
+                g.aurora = 0.55 * ease(1.5, 4.0, st) * (1.0 - ease(DREAM - 1.5, DREAM - 0.3, st));
+                g.pos = home.lerp(b * vec2(0.58, 0.44), k) + vec2(0.0, 4.0 * (g.t * 0.7).sin());
+                g.r = size * (1.0 - 0.34 * k);
+                self.cam.goal = crate::titanes::Titan::zoom(crate::zonas::Zone::Eden) * (1.0 + 0.34 * k);
+                self.cam.rate = 0.8;
                 // te mira una última vez y cierra el ojo
-                g.lid = 0.62 * ease(0.0, 0.8, st) * (1.0 - ease(2.4, 3.8, st));
+                g.lid = 0.62 * ease(0.0, 0.8, st) * (1.0 - ease(5.2, 7.4, st));
+                g.mad *= 1.0 - (2.0 * dt).min(1.0);
                 g.look += (dir_or(player - g.pos, Vec2::NEG_X) * 0.8 - g.look) * (1.0 - (-2.0 * dt).exp());
                 if mark(0.5) {
-                    self.banner("PRIMAVERA", "GEA VUELVE A SOÑAR", Ramp::Magenta);
+                    self.banners.clear();
+                    self.tip = None;
                     self.snd(Sfx::Victory);
+                }
+                for set in WORDS[2] {
+                    if mark(set.0) {
+                        self.snd(Sfx::Star);
+                    }
+                }
+                if mark(7.7) {
+                    self.announce("PRIMAVERA", "GEA VUELVE A SOÑAR", Ramp::Magenta);
                     self.run.mind.say("¿ESO ES TODO? ¿LA DEJASTE DORMIR?");
                 }
                 if gen_range(0.0, 1.0) < dt * 40.0 {
@@ -569,12 +766,16 @@ impl Game {
                     self.parts
                         .spark(q, Vec2::from_angle(a) * gen_range(10.0, 46.0), 1.3, 0.6, c, 2, true);
                 }
-                if mark(3.4) {
+                if mark(8.4) {
                     // lo último que te regala antes de dormirse
                     let p = g.pupil() - vec2(g.r * 1.2, 0.0);
                     self.drop_card(p);
                 }
-                if st > 4.6 {
+                if st > DREAM {
+                    g.vista = 0.0;
+                    g.aurora = 0.0;
+                    g.r = size;
+                    g.pos = home;
                     self.land.eden.asleep = g.view(
                         AltLook {
                             id: 0.0,
@@ -591,6 +792,40 @@ impl Game {
             }
         }
         self.grow_vines(g, dt);
+        self.sweep_curtains(g, dt);
+    }
+
+    /// Las cortinas de aurora avanzan; tocarlas quema, menos por el hueco.
+    fn sweep_curtains(&mut self, g: &mut Gea, dt: f32) {
+        let h = self.bounds.y;
+        for c in g.curtains.iter_mut() {
+            if c.warn > 0.0 {
+                c.warn -= dt;
+                if c.warn <= 0.0 {
+                    self.sfx.push(Sfx::Neon);
+                }
+            } else {
+                c.t += dt;
+                c.x -= SWEEP * dt;
+            }
+            if c.warn > 0.0 || c.t < 0.2 {
+                continue;
+            }
+            let gap = Gea::gap_at(c, h);
+            for (y0, y1) in [(-4.0, gap - GAP * 0.5), (gap + GAP * 0.5, h + 4.0)] {
+                if y1 - y0 > 3.0 {
+                    self.hazards.push(Hazard {
+                        a: vec2(c.x, y0),
+                        b: vec2(c.x, y1),
+                        r: 5.0,
+                        trap: Trap::Plasma,
+                        blow: Blow::Beam,
+                        dmg: 8.0,
+                    });
+                }
+            }
+        }
+        g.curtains.retain(|c| c.x > -12.0);
     }
 
     fn grow_vines(&mut self, g: &mut Gea, dt: f32) {
@@ -651,30 +886,28 @@ impl Game {
             g.act = Act::Rest;
             g.at = 0.0;
         };
+        self.wind = Vec2::ZERO;
+        g.aurora = (g.aurora - dt * 0.5).max(0.0);
         match g.act {
             Act::Rest => {
-                if at > 1.15 - 0.2 * level as f32 {
-                    const SCRIPT: [Act; 7] = [
-                        Act::Weather,
-                        Act::Vines,
-                        Act::Gaze,
-                        Act::Moon,
-                        Act::Weather,
-                        Act::Gaze,
-                        Act::Vines,
-                    ];
+                let pause = if g.first { 1.25 } else { 0.95 - 0.15 * level as f32 };
+                if at > pause {
+                    let script: &[Act] = match level {
+                        0 => &SUMMER,
+                        1 => &AUTUMN,
+                        _ => &WINTER,
+                    };
+                    let next = script[g.turn as usize % script.len()];
                     let fav = match self.run.weak.worst() {
-                        Some(Blow::Beam | Blow::Fire | Blow::Bolt) => Some(Act::Gaze),
+                        Some(Blow::Beam | Blow::Fire) => Some(Act::Gaze),
+                        Some(Blow::Bolt) => (level < 2).then_some(Act::Storm),
                         Some(Blow::Wall | Blow::Crash) => Some(Act::Vines),
-                        Some(Blow::Rock) => Some(Act::Moon),
+                        Some(Blow::Rock) => Some(if level == 0 { Act::Moon } else { Act::Ring }),
                         Some(Blow::Shot | Blow::Read) => Some(Act::Weather),
                         _ => None,
                     };
-                    g.act = if g.turn % 4 == 3 {
-                        fav.unwrap_or(SCRIPT[g.turn as usize % 7])
-                    } else {
-                        SCRIPT[g.turn as usize % 7]
-                    };
+                    // cada cuatro, lo que más te cuesta; lo demás va en orden, para que se vea todo
+                    g.act = if g.turn % 4 == 3 { fav.unwrap_or(next) } else { next };
                     g.turn += 1;
                     g.at = 0.0;
                     g.aim = (player - g.pupil()).to_angle();
@@ -794,8 +1027,23 @@ impl Game {
                             }
                         }
                     }
-                    // agujas de hielo: ráfagas en abanico
+                    // ventisca: el viento te empuja hacia ella, y agujas de hielo en abanico
                     _ => {
+                        if at > 0.3 && at < 2.9 {
+                            self.wind = vec2(46.0, 0.0);
+                            if gen_range(0.0, 1.0) < dt * 50.0 {
+                                let q = vec2(-4.0, gen_range(0.0, b.y));
+                                self.parts.spark(
+                                    q,
+                                    vec2(gen_range(150.0, 240.0), 8.0),
+                                    1.2,
+                                    0.0,
+                                    Ramp::Steel,
+                                    1,
+                                    false,
+                                );
+                            }
+                        }
                         for k in 0..4 {
                             if mark(0.45 + 0.55 * k as f32) {
                                 let base = (player - p).to_angle();
@@ -810,6 +1058,90 @@ impl Game {
                     }
                 }
                 if at > 3.1 {
+                    rest(g);
+                }
+            }
+            Act::Storm => {
+                // entrecierra el ojo y descarga la tormenta: rayos que caminan hacia ti, y lluvia
+                lid = 0.55;
+                mad = mad.max(0.6);
+                let n = 4 + level;
+                for k in 0..n {
+                    if mark(0.35 + 0.44 * k as f32) {
+                        let x = if k % 2 == 0 {
+                            player.x + gen_range(-10.0, 10.0)
+                        } else {
+                            gen_range(0.08, 0.62) * b.x
+                        };
+                        self.strikes.push(Strike {
+                            x: x.clamp(10.0, g.pos.x - g.r - 8.0),
+                            warn: 0.85,
+                            life: 0.28,
+                            seed: gen_range(0, 9999),
+                        });
+                    }
+                }
+                let gap = 0.12;
+                if at > 0.3 && at < 0.35 + 0.44 * n as f32 && (at / gap).floor() != ((at - dt) / gap).floor() {
+                    let q = vec2(gen_range(0.05, 0.80) * b.x, -6.0);
+                    self.enemy_shot(q, vec2(-26.0, 118.0) * bs, ShotKind::Needle);
+                }
+                if at > 0.35 + 0.44 * n as f32 + 1.1 {
+                    rest(g);
+                }
+            }
+            Act::Ring => {
+                // el anillo se desgrana: tandas de rocas que barren de arriba abajo, y de vuelta
+                lid = 0.7;
+                let waves = 2 + (level >= 2) as usize;
+                const PER: usize = 6;
+                for wv in 0..waves {
+                    for k in 0..PER {
+                        if mark(0.45 + 1.5 * wv as f32 + 0.15 * k as f32) {
+                            let f = k as f32 / (PER - 1) as f32;
+                            let f = if wv % 2 == 0 { f } else { 1.0 - f };
+                            let a = -1.0 + 2.0 * f;
+                            let tip = g.pos + vec2(-a.cos(), a.sin()) * g.r * 1.16;
+                            // van casi derecho, cerrándose un poco hacia donde estás
+                            let lean = ((player.y - tip.y) * 0.22).clamp(-26.0, 26.0);
+                            let v = vec2(-(104.0 + 12.0 * level as f32), lean);
+                            self.meteors
+                                .push(crate::eventos::Meteor::new(tip, v, if k % 2 == 0 { 3 } else { 2 }));
+                            self.parts.burst(tip, Ramp::Steel, 7, 110.0, 0.35);
+                            self.ring_fx(tip, 80.0, 0.3, Ramp::Steel);
+                            if k % 2 == 0 {
+                                self.snd(Sfx::Thump);
+                            }
+                        }
+                    }
+                }
+                if at > 0.45 + 1.5 * waves as f32 + 0.5 {
+                    rest(g);
+                }
+            }
+            Act::Aurora => {
+                // cierra casi el ojo: la luz le sale por el polo y barre el cielo
+                lid = 0.32;
+                g.aurora = (g.aurora + dt * 1.6).min(1.0);
+                let n = 4;
+                if mark(0.2) {
+                    g.veil = gen_range(0.0, TAU);
+                }
+                for k in 0..n {
+                    if mark(0.4 + 1.0 * k as f32) {
+                        let ramp = [Ramp::Lime, Ramp::Magenta, Ramp::Cyan][k % 3];
+                        // el hueco de cada una queda cerca del de la anterior: se puede pasar por todas
+                        g.curtains.push(Curtain {
+                            x: g.pos.x - g.r * 1.06,
+                            t: 0.0,
+                            warn: 0.75,
+                            ph: g.veil + 0.8 * k as f32,
+                            ramp,
+                        });
+                        self.snd(Sfx::LanceWarn);
+                    }
+                }
+                if at > 0.4 + 1.0 * n as f32 + 0.6 {
                     rest(g);
                 }
             }
@@ -1042,7 +1374,7 @@ impl Game {
                 }
                 if g.in_eye(p, r) {
                     let iris = p.distance(g.pupil()) < 0.30 * g.r;
-                    g.hp -= dmg * if iris { 1.25 } else { 0.8 };
+                    g.hp = (g.hp - dmg * if iris { 1.25 } else { 0.8 }).max(g.floor());
                     g.hit = 0.06;
                     self.parts
                         .burst(p, if iris { Ramp::Lime } else { Ramp::Cyan }, 3, 80.0, 0.3);
@@ -1053,7 +1385,7 @@ impl Game {
                 }
                 // las balas vuelan sobre la superficie hasta donde debería estar el ojo
                 if w.x > -0.42 {
-                    g.hp -= dmg * 0.18;
+                    g.hp = (g.hp - dmg * 0.18).max(g.floor());
                     let c = [Ramp::Lime, Ramp::Fire, Ramp::Steel][g.layer.min(2)];
                     self.parts.burst(p, c, 2, 50.0, 0.25);
                     return true;
@@ -1081,9 +1413,10 @@ impl Game {
         };
         match g.stage {
             Stage::Fight if g.lid > 0.4 && near(g.pupil()) => {
-                g.hp -= 12.0;
+                g.hp = (g.hp - 12.0).max(g.floor());
                 g.hit = 0.2;
             }
+            Stage::Fight => {}
             Stage::Inside => {
                 if let Some(n) = g.nerve.as_mut().filter(|n| near(n.pos)) {
                     n.hp -= 9.0;
@@ -1094,6 +1427,9 @@ impl Game {
             }
             _ => {}
         }
+        // y apaga la cortina que alcance
+        let h = self.bounds.y;
+        g.curtains.retain(|c| !near(vec2(c.x, Gea::gap_at(c, h))));
     }
 
     pub fn draw_gea(&self, g: &Gea, atlas: &Atlas, mats: &Mats) {
@@ -1108,7 +1444,7 @@ impl Game {
                 beat: 0.2,
             }
         };
-        if matches!(g.stage, Stage::Fight) || (g.stage == Stage::Out && g.st > 0.6) {
+        if matches!(g.stage, Stage::Fight | Stage::Vista | Stage::Dream) || (g.stage == Stage::Out && g.st > 0.6) {
             atlas.begin();
             for i in 0..2 {
                 let (p, front) = g.moon_at(i);
@@ -1138,6 +1474,47 @@ impl Game {
                 let z = if j.1 { h } else { b.y - h };
                 let from = if j.1 { -8.0 } else { b.y + 8.0 };
                 mats.beasts.lava(vec2(j.0, from), vec2(j.0, z), 13.0, true, t + j.0);
+            }
+        }
+        // las cortinas de aurora: un velo que ondea, con su hueco
+        for c in &g.curtains {
+            let gap = Gea::gap_at(c, b.y);
+            let (g0, g1) = (gap - GAP * 0.5, gap + GAP * 0.5);
+            if c.warn > 0.0 {
+                if (t * 12.0).fract() < 0.6 {
+                    let col = alpha(ramp_color(c.ramp, 0.8), 0.75);
+                    dashed(vec2(c.x, 0.0), vec2(c.x, g0), 4.0, t * 30.0, col);
+                    dashed(vec2(c.x, g1), vec2(c.x, b.y), 4.0, t * 30.0, col);
+                }
+                continue;
+            }
+            let born = (c.t / 0.25).min(1.0);
+            let mut y = 0.0;
+            while y < b.y {
+                if y < g0 || y > g1 {
+                    let edge = ((y - g0).abs().min((y - g1).abs()) / 16.0).min(1.0);
+                    let wob = 3.0 * (y * 0.045 + t * 2.1 + c.ph).sin() + 1.3 * (y * 0.13 - t * 3.3).sin();
+                    let x = (c.x + wob * edge).floor();
+                    let sh = 0.5 + 0.5 * (y * 0.09 + t * 5.0 + c.ph * 2.0).sin();
+                    let fold = 0.5 + 0.5 * (y * 0.021 - t * 1.2 + c.ph).sin();
+                    let col = ramp_color(c.ramp, 0.42 + 0.5 * sh);
+                    // lo que va dejando atrás
+                    draw_rectangle(x + 2.0, y, 10.0 + 16.0 * fold, 2.0, alpha(col, 0.09 * born));
+                    draw_rectangle(x + 1.0, y, 5.0 + 6.0 * fold, 2.0, alpha(col, 0.17 * born));
+                    draw_rectangle(x - 2.0, y, 5.0, 2.0, alpha(col, 0.42 * born));
+                    draw_rectangle(x - 1.0, y, 2.0, 2.0, alpha(WHITE, (0.45 + 0.5 * sh) * born));
+                }
+                y += 2.0;
+            }
+            // las orillas del hueco, bien marcadas
+            for yy in [g0, g1] {
+                let p = vec2(c.x, yy).floor();
+                disc(p, 2.5, WHITE);
+                ring(
+                    p,
+                    5.0 + 1.5 * (t * 7.0 + yy).sin(),
+                    alpha(ramp_color(c.ramp, 0.9), 0.85 * born),
+                );
             }
         }
         for v in &g.vines {

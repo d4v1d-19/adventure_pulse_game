@@ -700,6 +700,50 @@ impl Excavadora {
     fn plates_left(&self) -> bool {
         self.plates.iter().any(|p| p.alive())
     }
+
+    /// Pasado un rato de pelea la coraza se afloja: lo que se traga el casco le llega,
+    /// rebajado, a la pieza que sigue. Así nadie se queda pegándole a una pared para siempre
+    /// porque lo último que le queda anda fuera de su alcance.
+    fn rattle(&mut self, p: Vec2, dmg: f32, out: &mut Out) {
+        let k = ((self.t - LOOSE_AT) / LOOSE_IN).clamp(0.0, 1.0) * LOOSE;
+        if k <= 0.0 {
+            return;
+        }
+        let pos = self.pos;
+        let far = |n: &Node| (pos + n.off).distance_squared(p);
+        let n = if self.plates_left() {
+            self.plates
+                .iter_mut()
+                .filter(|n| n.alive())
+                .min_by(|a, c| far(a).total_cmp(&far(c)))
+        } else if self.drill.alive() {
+            Some(&mut self.drill)
+        } else {
+            Some(&mut self.core)
+        };
+        if let Some(n) = n {
+            wound(n, pos, dmg * k, out);
+        }
+    }
+}
+
+/// Segundos de vida del jefe en que su coraza empieza a aflojarse, lo que tarda en aflojarse
+/// del todo y cuánto de cada golpe al casco pasa entonces a la pieza que sigue.
+const LOOSE_AT: f32 = 60.0;
+const LOOSE_IN: f32 = 90.0;
+const LOOSE: f32 = 0.35;
+
+/// Le quita vida a una pieza, y si se rompe, que se note.
+fn wound(n: &mut Node, pos: Vec2, dmg: f32, out: &mut Out) {
+    n.hp -= dmg;
+    n.hit = 0.05;
+    if n.hp <= 0.0 {
+        let at = pos + n.off;
+        out.booms.push((at, n.r, Ramp::Fire));
+        out.gems.push((at, (n.r * 0.8) as u32));
+        out.score += 300;
+        out.shake += 2.5;
+    }
 }
 
 impl Jefe for Excavadora {
@@ -833,35 +877,31 @@ impl Jefe for Excavadora {
                 break;
             }
         }
+        let mut shielded = false;
         if struck.is_none() && near(&self.drill) {
             if plates_left {
-                out.sparks.push((p, Ramp::Steel));
+                shielded = true;
+            } else {
+                struck = Some(&mut self.drill);
+            }
+        }
+        if !shielded {
+            if struck.is_none() && drill_gone && near(&self.core) {
+                struck = Some(&mut self.core);
+            }
+            if let Some(n) = struck {
+                wound(n, pos, dmg, out);
+                out.sparks.push((p, Ramp::Fire));
                 return true;
             }
-            struck = Some(&mut self.drill);
         }
-        if struck.is_none() && drill_gone && near(&self.core) {
-            struck = Some(&mut self.core);
-        }
-        if let Some(n) = struck {
-            n.hp -= dmg;
-            n.hit = 0.05;
-            out.sparks.push((p, Ramp::Fire));
-            if n.hp <= 0.0 {
-                let at = pos + n.off;
-                out.booms.push((at, n.r, Ramp::Fire));
-                out.gems.push((at, (n.r * 0.8) as u32));
-                out.score += 300;
-                out.shake += 2.5;
-            }
-            return true;
-        }
-        // casco: absorbe las balas
+        // casco (y el taladro, mientras le queden placas): se traga las balas
         let l = p - pos;
         let in_hull = l.x > -6.0 - r && l.x < 40.0 + r && l.y.abs() < 16.0 + r;
         let in_drill = self.drill.alive() && l.x > -40.0 && l.x < -6.0 && l.y.abs() < (l.x + 40.0) * 13.0 / 34.0 + r;
-        if in_hull || in_drill {
+        if shielded || in_hull || in_drill {
             out.sparks.push((p, Ramp::Steel));
+            self.rattle(p, dmg, out);
             return true;
         }
         false
@@ -2049,5 +2089,217 @@ impl Jefe for Leviatan {
         for sn in &self.snakes {
             v.extend(sn.segs.iter().map(|s| s.pos));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dispara desde la izquierda a cada altura y dice en cuáles le quita vida a `j`.
+    fn bands(j: &mut dyn Jefe, b: Vec2) -> Vec<(f32, f32)> {
+        let mut out = Out::default();
+        let mut hurt: Vec<f32> = Vec::new();
+        let mut y = 0.0;
+        while y < b.y {
+            let mut any = false;
+            for phase in 0..6 {
+                let mut x = 60.0 + phase as f32 * 0.95;
+                let before = j.hp().0;
+                while x < b.x + 20.0 {
+                    // (con daño diminuto: solo se quiere saber si llega)
+                    if j.hit(vec2(x, y), 1.0, 0.0001, &mut out) {
+                        break;
+                    }
+                    x += 340.0 / 60.0;
+                }
+                any |= j.hp().0 < before;
+            }
+            if any {
+                hurt.push(y);
+            }
+            y += 0.5;
+        }
+        // en franjas
+        let mut v: Vec<(f32, f32)> = Vec::new();
+        for y in hurt {
+            match v.last_mut() {
+                Some(l) if y - l.1 < 0.75 => l.1 = y,
+                _ => v.push((y, y)),
+            }
+        }
+        v
+    }
+
+    /// A la Excavadora se le puede pegar aunque solo le queden las placas de un lado.
+    #[test]
+    fn a_la_excavadora_siempre_se_le_puede_pegar() {
+        let b = vec2(640.0, 296.0);
+        let c = Ctx {
+            player: vec2(100.0, 150.0),
+            bounds: b,
+            rate: 1.0,
+        };
+        for m in [Mutation::None, Mutation::Double, Mutation::Swarm] {
+            let mut j = Coro::mutant(Zone::Rust, m, b, 1.0);
+            j.stage(1.0);
+            let mut out = Out::default();
+            for _ in 0..200 {
+                j.update(1.0 / 60.0, &c, &mut out);
+            }
+            let whole = bands(&mut j, b);
+            let mut t = Vec::new();
+            j.targets(&mut t);
+            println!("{m:?} entera: franjas {whole:?} blancos {t:?}");
+            assert!(!whole.is_empty(), "{m:?}");
+        }
+    }
+
+    /// Una bala de frente, de izquierda a derecha, a la altura `y`.
+    fn shoot(j: &mut dyn Jefe, b: Vec2, y: f32, dmg: f32) {
+        let mut out = Out::default();
+        let mut x = 60.0;
+        while x < b.x + 20.0 {
+            if j.hit(vec2(x, y), 1.0, dmg, &mut out) {
+                return;
+            }
+            x += 340.0 / 60.0;
+        }
+    }
+
+    /// Pegándole solo al casco, al principio no pasa nada; pero la pelea no dura para siempre.
+    #[test]
+    fn el_casco_de_la_excavadora_termina_por_ceder() {
+        let b = vec2(640.0, 296.0);
+        let c = Ctx {
+            player: vec2(100.0, 150.0),
+            bounds: b,
+            rate: 1.0,
+        };
+        for m in [Mutation::None, Mutation::Double, Mutation::Swarm] {
+            let mut j = Coro::mutant(Zone::Rust, m, b, 1.0);
+            j.stage(1.0);
+            let mut out = Out::default();
+            let whole = j.hp().0;
+            let (mut t, mut fell) = (0.0f32, None);
+            let mut at40 = whole;
+            while t < 400.0 && fell.is_none() {
+                j.update(1.0 / 60.0, &c, &mut out);
+                t += 1.0 / 60.0;
+                // diez balas por segundo, todas al centro de alguna: puro casco y taladro
+                if (t * 10.0).floor() != ((t - 1.0 / 60.0) * 10.0).floor() {
+                    let mut v = Vec::new();
+                    j.bodies(&mut v);
+                    if let Some(&(q, _)) = v.first() {
+                        // (con el cansancio que le pondría el juego a esa altura de la pelea)
+                        let tired = 1.0 + ((t - 50.0) / 22.0).max(0.0);
+                        shoot(&mut j, b, q.y, 1.2 * tired);
+                    }
+                }
+                if t < 55.0 {
+                    at40 = j.hp().0;
+                }
+                if j.dead() {
+                    fell = Some(t);
+                }
+            }
+            println!("{m:?}: vida {whole:.0}, a los 55 s {at40:.0}, cae en {fell:?}");
+            assert!(at40 > whole - 0.01, "{m:?}: el casco cedió antes de tiempo");
+            assert!(fell.is_some_and(|t| t < 260.0), "{m:?}: {fell:?}");
+        }
+    }
+
+    /// De tres excavadoras cae la de en medio: a las otras dos se les sigue pudiendo pegar.
+    #[test]
+    fn muerta_una_excavadora_las_otras_siguen_ahi() {
+        let b = vec2(640.0, 296.0);
+        let c = Ctx {
+            player: vec2(100.0, 150.0),
+            bounds: b,
+            rate: 1.0,
+        };
+        let mut j = Coro::mutant(Zone::Rust, Mutation::Swarm, b, 1.0);
+        j.stage(1.0);
+        let mut out = Out::default();
+        for _ in 0..200 {
+            j.update(1.0 / 60.0, &c, &mut out);
+        }
+        // a la de en medio: sus dos filas de placas, y luego por el centro hasta que caiga
+        let mut n = 0;
+        while j.parts.len() == 3 && n < 4000 {
+            let mut t = Vec::new();
+            j.parts[1].jefe.targets(&mut t);
+            let (o, k) = (j.parts[1].off * b, j.parts[1].k);
+            for q in t {
+                shoot(&mut j, b, q.y * k + o.y, 2.0);
+            }
+            j.update(1.0 / 60.0, &c, &mut out);
+            n += 1;
+        }
+        assert_eq!(j.parts.len(), 2, "no cayó la de en medio");
+        let mut open = 0;
+        for step in 0..40 {
+            for _ in 0..16 {
+                j.update(1.0 / 60.0, &c, &mut out);
+            }
+            let v = bands(&mut j, b);
+            let mut t = Vec::new();
+            j.targets(&mut t);
+            let ys: Vec<i32> = t.iter().map(|p| p.y as i32).collect();
+            if step % 5 == 0 {
+                println!("paso {step}: franjas {v:?} blancos {ys:?}");
+            }
+            if !v.is_empty() {
+                open += 1;
+            }
+        }
+        assert!(open > 20, "solo {open} de 40");
+    }
+
+    /// Las dos excavadoras, cada una ya sin el lado que mira a la otra: lo que queda
+    /// son los lados de afuera, y se les tiene que poder pegar.
+    #[test]
+    fn a_las_dos_excavadoras_se_les_pega_por_fuera() {
+        let b = vec2(640.0, 296.0);
+        let c = Ctx {
+            player: vec2(100.0, 150.0),
+            bounds: b,
+            rate: 1.0,
+        };
+        let mut j = Coro::mutant(Zone::Rust, Mutation::Double, b, 1.0);
+        j.stage(1.0);
+        let mut out = Out::default();
+        for _ in 0..200 {
+            j.update(1.0 / 60.0, &c, &mut out);
+        }
+        let mut t = Vec::new();
+        j.targets(&mut t);
+        assert_eq!(t.len(), 12);
+        // el lado de abajo de la primera y el de arriba de la segunda
+        for y in [t[2].y, t[6].y] {
+            for _ in 0..400 {
+                shoot(&mut j, b, y, 1.0);
+            }
+        }
+        let mut t = Vec::new();
+        j.targets(&mut t);
+        println!("quedan {t:?} vida {:?}", j.hp());
+        assert_eq!(t.len(), 6, "{t:?}");
+        // y ahora, patrullando, en algún momento se les puede pegar
+        let mut open = 0;
+        for step in 0..40 {
+            for _ in 0..16 {
+                j.update(1.0 / 60.0, &c, &mut out);
+            }
+            let v = bands(&mut j, b);
+            let mut t = Vec::new();
+            j.targets(&mut t);
+            let ys: Vec<i32> = t.iter().map(|p| p.y as i32).collect();
+            println!("paso {step}: franjas {v:?} blancos {ys:?}");
+            if !v.is_empty() {
+                open += 1;
+            }
+        }
+        assert!(open > 20, "solo {open} de 40");
     }
 }

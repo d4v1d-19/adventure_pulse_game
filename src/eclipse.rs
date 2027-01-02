@@ -94,7 +94,7 @@ pub fn too_much(secs: f32) -> bool {
 impl Game {
     /// ¿Puedes elegir esa nave?
     pub fn has_form(&self, f: Form) -> bool {
-        (f != Form::Eclipse || self.run.dark == Dark::Yours) && !self.form_lost(f)
+        self.owns(f) && !self.form_lost(f)
     }
 
     // ───────────────────────── sacarla ─────────────────────────
@@ -113,7 +113,7 @@ impl Game {
             return;
         };
         let was = self.hole.tug;
-        let near = self.alive && self.player.distance(q) < NEAR;
+        let near = self.alive && self.player.distance(q) < NEAR && !self.gazing();
         let k = if near { was + pdt / PULL } else { was - 0.3 * pdt };
         self.hole.tug = k.clamp(0.0, 1.0);
         self.hole.relic = Some(a - 0.10 * dt * (1.0 - was));
@@ -243,7 +243,7 @@ impl Game {
         }
         self.invuln = self.invuln.max(3.0);
         // y si quieres, te vas en ella de una vez
-        self.flota.found = true;
+        self.flota.found = Some(Form::Eclipse);
         self.flota.due = true;
         self.flota.wait = 2.1;
         self.note("saca a la legendaria");
@@ -565,15 +565,15 @@ impl Game {
 
     // ───────────────────────── volver a la tuya ─────────────────────────
 
-    /// A cuál te puedes pasar cuando quieras: de cualquiera, a la tuya; y si ya rescataste a la
-    /// oscura, de la tuya a ella. Siempre, menos mientras el Corazón te tiene agarrado.
+    /// Lo que puedes hacer cuando quieras: de cualquiera, volver a la tuya; y desde la tuya, si ya
+    /// ganaste alguna, abrir el hangar. Siempre, menos mientras el Corazón te tiene agarrado.
     pub fn other_ship(&self) -> Option<Form> {
         // (mientras ayudas a otra realidad, te necesitan con esa nave)
         if !self.alive || self.flota.big > 0.0 || self.duo_fallen() || self.rescuing() {
             return None;
         }
         match self.run.form {
-            Form::Own => (self.run.dark == Dark::Yours).then_some(Form::Eclipse),
+            Form::Own => (self.fleet_count() > 0 && !self.flota.sealed).then_some(Form::Own),
             _ => Some(Form::Own),
         }
     }
@@ -589,6 +589,16 @@ impl Game {
         if self.paused {
             self.paused = false;
             self.duo_paused();
+        }
+        if self.run.form == Form::Own {
+            // desde la tuya: a escoger entre las que ya vuelan contigo
+            if self.hangar_ok() {
+                self.open_hangar();
+            } else {
+                self.snd(Sfx::Deny);
+                self.float_text(self.player + vec2(0.0, -16.0), "AHORA NO SE PUEDE", Ramp::Steel);
+            }
+            return;
         }
         self.swap_to(f);
     }

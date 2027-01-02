@@ -83,9 +83,11 @@ pub enum Sfx {
     Flick,
     Neon,
     Roar,
+    /// El tic, tac de la MINUTERA.
+    Tick,
 }
 
-const ALL_SFX: [Sfx; 58] = {
+const ALL_SFX: [Sfx; 59] = {
     use Sfx::*;
     [
         Shoot,
@@ -146,6 +148,7 @@ const ALL_SFX: [Sfx; 58] = {
         Flick,
         Neon,
         Roar,
+        Tick,
     ]
 };
 
@@ -188,6 +191,7 @@ impl Sfx {
             Sfx::Bell => (0.22, 0.22, 3),
             Sfx::Flick => (0.15, 0.09, 3),
             Sfx::Neon => (0.11, 0.09, 4),
+            Sfx::Tick => (0.15, 0.08, 2),
             Sfx::Roar => (0.9, 1.0, 1),
             _ => (0.42, 0.1, 1),
         }
@@ -383,6 +387,14 @@ fn cook(fx: Sfx, k: usize) -> Tape {
             o.tone(0.0, 0.12, f, f, Sq(0.5), 0.34)
                 .tone(0.0, 0.12, f * 1.5, f * 1.5, Sq(0.25), 0.15)
                 .tone(0.0, 0.035, f * 3.0, f, Saw, 0.2);
+        }
+        Sfx::Tick => {
+            // tic, tac: un golpecito seco, más alto uno que otro
+            let f = if k % 2 == 0 { 2300.0 } else { 1650.0 };
+            o = t(0.08);
+            o.tone(0.0, 0.016, f, f * 0.8, Sq(0.5), 0.5)
+                .noise(0.0, 0.028, 6500.0, 2400.0, 0.55)
+                .tone(0.012, 0.055, f * 0.5, f * 0.46, Tri, 0.24);
         }
         Sfx::Roar => {
             o = t(1.5);

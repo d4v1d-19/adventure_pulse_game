@@ -432,6 +432,8 @@ impl Game {
                 th.end = 0.01;
                 self.banner("FIN DEL JUEGO", "PARA ELLOS", Ramp::Gold);
                 self.snd(Sfx::Victory);
+                // ganaste siendo el jefe: el trono se va contigo
+                self.earn_form(crate::flota::Form::Throne, me);
                 self.fx.phase(b * 0.5);
                 self.run.mind.say("ASÍ SE SIENTE. ¿VERDAD QUE NO ES TAN FÁCIL?");
             }

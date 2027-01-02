@@ -1232,6 +1232,7 @@ impl Game {
                 Form::Throne => (0.34, 1.35),
                 Form::Paper => (0.20, 1.25),
                 Form::Light => (0.30, 1.40),
+                Form::Minute => (0.18, 1.15),
                 Form::Eclipse => (0.16, 1.00),
             };
             r.volley.1 = if r.volley.0 > 0 {
@@ -1344,6 +1345,13 @@ impl Game {
                     }
                 }
                 self.snd(Sfx::Flick);
+            }
+            Form::Minute => {
+                // agujas, una tras otra por el mismo camino
+                for i in 0..3 {
+                    self.enemy_shot(nose, d * (108.0 + 26.0 * i as f32) * bs, ShotKind::Needle);
+                }
+                self.snd(Sfx::Tick);
             }
             Form::Eclipse => {
                 // dos espirales que se cruzan
@@ -1587,7 +1595,7 @@ impl Game {
         r.hp = r.max;
         let past: Vec<Form> = FORMS
             .into_iter()
-            .filter(|f| self.mate_soul().is_none() && self.run.flown & (1 << *f as u8) != 0 && *f != r.form)
+            .filter(|f| self.mate_soul().is_none() && self.run.flown & (1 << *f as u16) != 0 && *f != r.form)
             .collect();
         if !past.is_empty() && r.act == Do::Fall && !r.stolen {
             r.turn = Some((past[gen_range(0, past.len())], 1.45, false));

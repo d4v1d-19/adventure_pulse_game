@@ -15,6 +15,8 @@ lo que haces. Sale en español si el aparato está en español, y en inglés en 
 | ![El Corazón quiere ver si eres tan bueno sin poderes cósmicos](capturas/juicio.jpg) | ![Tu reverso, en la nave que te quitó](capturas/reverso.jpg) |
 | ![Once sellos: un jefe por lugar antes del Corazón](capturas/sellos.jpg) | ![El Corazón trae de vuelta a la Hidra, corrupta](capturas/titere.jpg) |
 | ![La realidad de una nave te llama](capturas/llamada.jpg) | ![Cosiendo las fallas de la Realidad A4](capturas/rescate.jpg) |
+| ![En la Realidad 0 hay una nave detenida: dale cuerda](capturas/cuerda.jpg) | ![MINUTERA ya es tuya: el hangar pregunta si te vas en ella](capturas/minutera.jpg) |
+| ![En la Realidad 1914, vuela en el ala de tu otra versión](capturas/ala.jpg) | ![En la Realidad A4 la nave está sin doblar](capturas/doblez.jpg) |
 
 ## Cómo jugarlo
 
@@ -35,7 +37,8 @@ otra vez. Los demás detalles están en [`iphone/LEEME.txt`](iphone/LEEME.txt).
 **Navegador.** Abre <https://d4v1d-19.github.io/adventure_pulse_game/> en la computadora o en el
 teléfono acostado. En el iPhone, desde Safari, *Compartir → Agregar a inicio* lo deja con su icono y a
 pantalla completa, sin Mac y sin los 7 días. Después de abrirlo una vez con internet, también abre sin
-conexión. La página sale de la rama `gh-pages`.
+conexión. La página sale de la rama `gh-pages` y por ahora tiene la versión 5.1 del juego; este código
+es la 6.2.
 
 Para correrlo desde tu copia, en la carpeta del repositorio:
 
@@ -60,7 +63,7 @@ el compañero automático (CON UN ROBOT).
 | Cambiar de poder | El botón chico de al lado | C |
 | Elegir tarjeta | Tócala | Clic o 1, 2, 3 |
 | Elegir nave | Tócala dos veces, o NO CAMBIAR | Flechas y Enter, o Esc |
-| Volver a tu nave | En la pausa | V |
+| Abrir el hangar, o volver a tu nave | En la pausa | V |
 | Pausa | Botón II | P o Esc |
 
 Solo el punto blanco del centro de la nave recibe daño. Pasar rozando las balas carga el Pulso.
@@ -102,8 +105,12 @@ escaneos van más rápido y la página más vacía se le va llenando sola, hasta
   acertaron. Si terminan, se rearman contra ti y le mandan el dato al Corazón. Si las abres o las
   tumbas antes, el dato se pierde y te llevas un premio.
 - Los jefes hechos de piezas se **rehacen** una vez, a medio núcleo, contra lo que más usas.
+- El Corazón lee cada pelea con un jefe (la raya roja encima de su barra): mientras no termina, unos
+  36 segundos, le sostiene lo último de la vida. Si va atrasado en leerte, el jefe aguanta hasta un
+  60% más y el expediente se llena durante la pelea (`read_hold`, `tick_read` en `src/expediente.rs`).
 - Todo jefe tiene un ritmo: por fuerte que vengas, la pelea alcanza a suceder. Una definitiva
-  sola le quita completo hasta un tercio de la vida.
+  sola le quita completo hasta un tercio de la vida, pero solo si es tuya y ya le tumbó la coraza.
+- Cuando la cámara se aleja, tus balas van más rápido y viven más: alcanzan igual y tardan lo mismo.
 - Mientras un jefe **se presenta** (su entrada, su nombre y un momento más) tu nave no dispara y a
   él no le entra nada: empieza entero.
 
@@ -196,20 +203,30 @@ Gea, la supernova, el agujero negro, o uno de los tres que no son de nadie (tiem
 tus otras versiones y la nave colosal). Se cargan pegando, derribando y rozando balas. Al vencer
 a otro jefe eliges: cambiar de poder o subir de nivel el que tienes.
 
-**Ocho naves** (`src/flota.rs`, `src/hangar.rs`). Cuando se acaba TUS OTRAS VERSIONES eliges con cuál
-sigues volando, y así cada vez que la usas. Cambiar es opcional, y siempre puedes volver a la tuya
-(en la pausa o con la tecla V). A las grandes es más fácil darles, y traen algo a cambio:
+**Nueve naves, y cada una se gana en su realidad** (`src/flota.rs`, `src/encuentro.rs`,
+`src/hangar.rs`). Empiezas solo con la tuya. Cada una de las otras vive del otro lado de una grieta y
+ahí es donde se gana, como la legendaria en el agujero negro: mientras dura la grieta está ahí, en lo
+suyo, con lo que hay que hacer escrito debajo. Si la grieta se cierra antes, ahí sigue para la
+próxima. Nada se guarda: la colección es de cada partida. Al ganar una se abre el hangar, y después
+se abre cuando quieras (en la pausa o con la tecla V; desde otra nave, eso mismo te regresa a la
+tuya). Las que no tienes se ven de lejos con la pista de dónde están. La definitiva TUS OTRAS
+VERSIONES llama a pelear a las que ya ganaste. A las grandes es más fácil darles, y traen algo a
+cambio; y cada una suelta su propio Pulso encima de la onda de siempre:
 
-| Nave | Dispara | A favor | En contra |
-|---|---|---|---|
-| La tuya | tu cañón de siempre | el Pulso se carga 30% más rápido | ninguna sorpresa |
-| Desvelada | estrellas que buscan solas | cada 33 roces se cumple un deseo | a los jefes les pega menos |
-| Veterana | obuses que revientan | su plancha para una bala de frente y se repara sola | grande, y sus tiros van lentos |
-| Raptora | fuego de cerca que quema las balas | cada 120 piezas que muerde, +1 casco | grande, y no alcanza lejos |
-| Majestad | anillos de balas | las balas que rozas se ponen de tu lado | la más grande de todas |
-| Grulla | dardos que van y regresan | la más chica; el aire de las balas la aparta | pega menos, y el fuego le quita dos cascos |
-| Neón | rayos que atraviesan y doblan en esquina | al moverte pintas un muro que para balas | quieta no tiene muro |
-| **Eclipse** | doble hélice de luz robada | su Pulso abre un agujero negro que dura hasta que lo cierras | el Corazón cuenta los segundos |
+| Nave | Dónde y cómo se gana | Dispara | A favor | En contra | Su Pulso |
+|---|---|---|---|---|---|
+| La tuya | es tuya | tu cañón de siempre | el Pulso se carga 30% más rápido | ninguna sorpresa | la onda de siempre |
+| Desvelada | 11:11: atrapa una estrella dorada y pide el cuarto deseo | estrellas que buscan solas | cada 33 roces se cumple un deseo | a los jefes les pega menos | llueven once estrellas |
+| Veterana | 1914: vuela pegado a su ala | obuses que revientan | su plancha para una bala de frente y se repara sola | grande, y sus tiros van lentos | siete bombas al frente |
+| Raptora | 65 000 000: derriba presas para ella | fuego de cerca que quema las balas | cada 120 piezas que muerde, +1 casco | grande, y no alcanza lejos | un rugido que deshace balas |
+| Majestad | 404: gana siendo tú el jefe final | anillos de balas | las balas que rozas se ponen de tu lado | la más grande de todas | las balas cercanas cambian de bando |
+| Grulla | A4: sigue los dobleces punteados hasta armarla | dardos que van y regresan | la más chica; el aire de las balas la aparta | pega menos, y el fuego le quita dos cascos | grullas que se llevan balas |
+| Neón | 1982: enciérrala dos veces con tu estela | rayos que atraviesan y doblan en esquina | al moverte pintas un muro que para balas | quieta no tiene muro | una luz barre la pantalla |
+| Minutera | 0: dale cuerda, tres vueltas a su alrededor | agujas que pegan dos veces | si te alcanzan, su reloj regresa 2 segundos (cada 80) | quieta dispara a la mitad | el tiempo camina contigo 5 segundos |
+| **Eclipse** | agujero negro: quédate junto a ella hasta soltarla | doble hélice de luz robada | su Pulso abre un agujero negro que dura hasta que lo cierras | el Corazón cuenta los segundos | ese agujero negro |
+
+La maniobra con la que llega cada una solo sale si llevas un rato sin cambiar: ir y venir no sirve
+de escudo.
 
 **La deuda de las naves** (`src/deuda.rs`). Cada nave de otra realidad es la única que cuida la
 suya. Volar con la misma un escenario entero cuenta una ronda. Con una, nuestra realidad se rasga:
@@ -217,7 +234,16 @@ se abren fallas que se tragan las balas de todos y queman a quien las toca, enem
 dos, por ahí se cuelan naves de allá. A la tercera ya no hay ruta que elegir: su realidad te llama
 y vas con ella a coser seis fallas, parándote encima de cada una. Si lo logras queda en paz y ya no
 debe nada; si caes allá, o su mundo se deshace, esa realidad se apaga y la nave no vuelve en lo que
-queda de la partida. Cambiar de nave entre escenarios baja la cuenta.
+queda de la partida. Cambiar de nave entre escenarios baja la cuenta. La tuya, ECLIPSE y MINUTERA
+no le deben nada a nadie (en la Realidad 0, sin ella, el tiempo no pasa).
+
+**Un momento para mirar** (`src/mirada.rs`). Hay cosas que pasan demasiado rápido para verlas. Al
+cruzar una grieta hay unos segundos de llegada: la cámara se aleja, el mundo va lento, nadie dispara
+y abajo se escribe dónde estás. Y cuando aparece la nave que cayó al agujero negro, un acercamiento
+de menos de siete segundos cuenta qué le pasó. **Gea** (`src/gea.rs`) tiene los suyos: entre una
+estación y la siguiente sale el sol por detrás del planeta mientras cambia, y al final, cuando vuelve
+la primavera, otro más largo. Cada estación es una pelea entera: tormentas en verano, el anillo que
+se desgrana en otoño, cortinas de aurora y ventisca en invierno.
 
 **La legendaria** (`src/eclipse.rs`). ECLIPSE es tu propia nave, la que cayó al agujero negro y sigue
 congelada en el borde, detenida por hilos de luz. Para sacarla hay que quedarse a su lado hasta que se
@@ -229,7 +255,10 @@ supiste parar, te la deja.
 
 **Cada jefe le teme a un poder** (`src/poderes.rs`). Los poderes que ganas se quedan y se cambian
 (tecla C o el botón chico). Con el que le teme, al jefe se le cae la coraza; sin él se rehace y
-cuesta mucho más. **La balanza** (`src/balanza.rs`): el Corazón pesa lo que más te salva y te lo
+cuesta mucho más. Con la coraza puesta, un definitivo al que no le teme apenas la raspa: limpia la
+pantalla, pero no lo mata. Si no tienes el que hace falta pasa flotando un **eco**, un préstamo: sale
+una vez por pelea (con los colosos y el Corazón, cada tanto), pega menos de la mitad y la coraza se
+rehace en unos segundos. **La balanza** (`src/balanza.rs`): el Corazón pesa lo que más te salva y te lo
 quita un rato.
 
 **El Corazón invoca** (`src/invoca.rs`). A media pelea abre un ojo en el cielo y trae a los jefes

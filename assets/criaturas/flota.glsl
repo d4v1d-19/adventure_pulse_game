@@ -3,9 +3,10 @@
 //
 // p0: ángulo, píxeles por unidad (en vuelo es 1), cuál, ladeo -1..1
 //     (1 la de la noche, 2 la de la guerra, 3 la de los dinosaurios, 4 la del trono, 5 la de papel,
-//      6 la de luz)
+//      6 la de luz, 7 la del reloj)
 // p1: destello, daño 0..1, motor 0..1, carga 0..1
-// p2: armas afuera 0..1, deshecha 0..1, pintura (0 la suya, 2 reverso, 3 sombra), opacidad
+// p2: armas afuera 0..1, deshecha 0..1, pintura (0 la suya, 2 reverso, 3 sombra, 4 a tinta: todo en
+//     grises menos el Pulso), opacidad
 float cap(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0); return length(p - a - ab * t); }
 float tubo(float y, float w) { float k = y / w; return sqrt(max(1.0 - k * k, 0.0)) * w; }
 float hump(float d, float w) { float t = clamp(d / w, 0.0, 1.0); return sqrt(t * (2.0 - t)) * w; }
@@ -386,10 +387,68 @@ float luz(vec2 q) {
     return h;
 }
 
+// ── 7 · la del reloj: allá el tiempo solo camina si ella vuela ──
+float reloj(vec2 q) {
+    float y = abs(q.y); float x = q.x; float h = -1.0; float L = fino();
+    vec2 c = q - vec2(-1.5, 0.0); float l = length(c); float an = atan(c.y, c.x);
+    // dos engranes que asoman por los lados y giran, uno contra el otro
+    vec2 g = vec2(x + 4.6, y - 6.3); float gl = length(g); float ga = atan(g.y, g.x) + time * 1.1;
+    float gr = 2.02 + 0.44 * step(0.5, fract(ga * 1.2732));
+    if (gl < gr) {
+        float n = gl < 0.62 ? 0.42 : gl < 1.45 ? 1.12 : 0.84;
+        if (!lejos() && gl > 0.62 && gl < 1.45 && abs(fract(ga * 0.6366) - 0.5) < 0.11) n = 0.5;
+        pon(h, 0.9 + 0.5 * step(gl, 1.45), 1.0, n, 0.0);
+    }
+    // toberas pegadas a la caja
+    float ty = abs(y - 3.7);
+    if (x > -8.3 && x < -5.0 && ty < 1.05) { pon(h, 0.9 + tubo(ty, 1.05), 3.0, fract(x * 1.2) < 0.26 ? 0.5 : 0.95, 0.0); if (x < -7.7) { g_m = 4.0; g_o = ty < 0.75 ? 1.0 : 0.0; } }
+    // la corona para darle cuerda, y su argolla
+    if (x < -7.2 && x > -9.5 && y < 1.55) pon(h, 1.4 + tubo(y, 1.55) * 0.8, 3.0, fract(y * 1.9 + 0.2) < 0.32 ? 0.5 : 1.0, 0.0);
+    float rg = length(vec2(x + 10.8, y));
+    if (rg < 1.95 && rg > 1.0) pon(h, 1.1 + hump(min(1.95 - rg, rg - 1.0), 0.45), 1.0, 1.12, 0.0);
+    // la aguja grande es la proa: acero pavonado, con un rombo calado cerca de la punta
+    if (x > 3.4 && x < 12.8) {
+        float w = x < 7.6 ? 0.95 : x < 9.8 ? 0.95 + (x - 7.6) * 0.78 : 2.67 * (1.0 - (x - 9.8) / 3.0);
+        if (y < w) {
+            float k = 1.9 + tubo(y, max(w, 0.3)) * 0.9; float n = 1.10;
+            if (y < max(0.16, L * 0.5) && x < 7.9) n = 1.34;
+            if (abs(x - 9.7) / 1.25 + y / 0.85 < 1.0) { k = 1.15; n = 0.38; }
+            pon(h, k, 0.0, n, 0.0);
+        }
+    }
+    // la caja: un aro de latón con dientes finos
+    float rim = 6.12 + 0.56 * step(0.5, fract(an * 3.8197));
+    if (l < rim) {
+        float n = l > 5.7 ? 0.84 : 1.22;
+        if (abs(l - 5.7) < L * 0.7) n = 0.5;
+        pon(h, 2.0 + hump(rim - l, 1.3), 1.0, cerca(n) * (lejos() ? 1.08 : 1.0), 0.0);
+    }
+    // la carátula
+    if (l < 4.9) {
+        float n = 1.06; float m = 7.0;
+        float tk = abs(fract(an * 1.9099 + 0.5) - 0.5) * l * 0.5236;
+        float qt = abs(fract(an * 0.6366 + 0.5) - 0.5) * l * 1.5708;
+        if (!lejos() && l > 3.95 && l < 4.5 && tk < max(0.15, L * 0.5)) { m = 3.0; n = 0.5; }
+        if (l > 3.3 && l < 4.5 && qt < 0.30) { m = 3.0; n = 0.45; }
+        if (abs(l - 4.72) < L * 0.8) { m = 3.0; n = 0.62; }
+        pon(h, 3.0 + hump(4.9 - l, 4.9) * 0.16, m, n, 0.0);
+        // la de las horas se quedó en la hora en que allá se detuvo todo
+        if (cap(c, vec2(0.0), vec2(-1.75, -2.5)) < 0.44) pon(h, 3.45, 3.0, 0.52, 0.0);
+        // la aguja grande sigue hasta el eje
+        if (c.x > 0.0 && y < 0.60) pon(h, 3.6, 0.0, y < max(0.16, L * 0.5) ? 1.34 : 1.10, 0.0);
+        // el segundero da un paso cada segundo
+        float sa = floor(time) * 0.10472 + 0.9;
+        vec2 sd = vec2(cos(sa), sin(sa));
+        if (!lejos() && cap(c, -sd * 1.1, sd * 4.1) < max(0.13, L * 0.5)) pon(h, 3.75, 6.0, 1.1, 0.0);
+    }
+    pulso_en(q, -1.5, 1.32, h, 3.9);
+    return h;
+}
+
 float alto(vec2 q, out float m, out float n, out float o) {
     g_m = 0.0; g_n = 1.0; g_o = 0.0;
     float k = p0.z; float h;
-    if (k < 1.5) h = luna(q); else if (k < 2.5) h = guerra(q); else if (k < 3.5) h = fiera(q); else if (k < 4.5) h = trono(q); else if (k < 5.5) h = grulla(q); else h = luz(q);
+    if (k < 1.5) h = luna(q); else if (k < 2.5) h = guerra(q); else if (k < 3.5) h = fiera(q); else if (k < 4.5) h = trono(q); else if (k < 5.5) h = grulla(q); else if (k < 6.5) h = luz(q); else h = reloj(q);
     m = g_m; n = g_n; o = g_o;
     return h;
 }
@@ -433,17 +492,25 @@ vec3 pinta(float m, float i, float k) {
         if (es(m, 3.0)) return r3(i, h3(70., 78., 104.), h3(158., 168., 188.), h3(236., 240., 244.));
         return r3(i, h3(124., 136., 164.), h3(230., 231., 230.), h3(255., 255., 252.));
     }
-    if (es(m, 1.0)) return r3(i, h3(10., 90., 128.), h3(40., 226., 250.), h3(228., 255., 255.));
-    return r3(i, h3(8., 14., 32.), h3(20., 38., 74.), h3(64., 122., 170.));
+    if (k < 6.5) {
+        if (es(m, 1.0)) return r3(i, h3(10., 90., 128.), h3(40., 226., 250.), h3(228., 255., 255.));
+        return r3(i, h3(8., 14., 32.), h3(20., 38., 74.), h3(64., 122., 170.));
+    }
+    // la del reloj: latón, fierro, la aguja roja del segundero, carátula crema y acero pavonado
+    if (es(m, 1.0)) return r3(i, h3(104., 62., 14.), h3(226., 168., 60.), h3(255., 246., 200.));
+    if (es(m, 3.0)) return r3(i, h3(24., 22., 32.), h3(88., 84., 100.), h3(218., 212., 222.));
+    if (es(m, 6.0)) return r3(i, h3(112., 18., 24.), h3(220., 54., 50.), h3(255., 176., 156.));
+    if (es(m, 7.0)) return r3(i, h3(122., 106., 82.), h3(228., 216., 188.), h3(255., 253., 240.));
+    return r3(i, h3(12., 26., 54.), h3(42., 98., 154.), h3(176., 224., 246.));
 }
 vec3 lumbre(float i, float k) {
     if (es(p2.z, 2.0) || es(p2.z, 3.0)) return r3(i, h3(140., 26., 156.), h3(255., 120., 236.), vec3(1.0));
-    if (k < 1.5) return r3(i, h3(150., 86., 30.), h3(255., 214., 110.), h3(255., 253., 230.));
+    if (k < 1.5 || k > 6.5) return r3(i, h3(150., 86., 30.), h3(255., 214., 110.), h3(255., 253., 230.));
     if (k > 5.5) return r3(i, h3(130., 20., 150.), h3(255., 90., 226.), vec3(1.0));
     return r3(i, h3(194., 58., 28.), h3(255., 171., 53.), h3(255., 250., 216.));
 }
 vec3 pulso(float i, float k) {
-    if (k > 5.5 && !es(p2.z, 2.0)) return r3(i, h3(130., 20., 150.), h3(255., 90., 226.), vec3(1.0));
+    if (es(k, 6.0) && !es(p2.z, 2.0)) return r3(i, h3(130., 20., 150.), h3(255., 90., 226.), vec3(1.0));
     return r3(i, h3(150., 22., 60.), h3(250., 92., 110.), h3(255., 244., 236.));
 }
 
@@ -451,7 +518,7 @@ vec3 pulso(float i, float k) {
 float llama(vec2 q, float k, out float u) {
     u = 2.0; float y = abs(q.y); vec3 e;
     if (k < 1.5) e = vec3(-8.4, 0.0, 1.5); else if (k < 2.5) e = vec3(-7.3, 3.7, 0.95); else if (k < 3.5) return 2.0;
-    else if (k < 4.5) e = vec3(-8.5, 11.0, 1.4); else if (k < 5.5) return 2.0; else e = vec3(-8.5, 7.4, 0.9);
+    else if (k < 4.5) e = vec3(-8.5, 11.0, 1.4); else if (k < 5.5) return 2.0; else if (k < 6.5) e = vec3(-8.5, 7.4, 0.9); else e = vec3(-8.2, 3.7, 0.92);
     float F = (3.0 + 10.0 * p1.z) * (0.90 + 0.10 * sin(time * 43.0 + sign(q.y)) + 0.07 * sin(time * 71.0));
     u = (e.x - q.x) / F;
     if (u < 0.0 || u > 1.0) return 2.0;
@@ -487,12 +554,12 @@ void main() {
             float big = 0.44 * (1.0 - far) + 0.06;
             if (q.x < -9.4 && far < 0.98 && hash(cell) > 0.72 && abs(q.y) < 7.0 && (abs(f.x) + abs(f.y) < big * 0.55 || min(abs(f.x), abs(f.y)) < fino() * 0.30 && max(abs(f.x), abs(f.y)) < big)) c = vec4(lumbre(2.0 + 3.0 * hash(cell + 5.0), k), 1.0);
         }
-        if (k > 5.5) {
+        if (es(k, 6.0)) {
             // el resplandor de las líneas
             float d = flecha(q); float g = exp(-d * 0.95) * 0.62 + b * 0.16;
             if (d < 4.2 && g > 0.10) c = mix(vec4(pinta(1.0, 3.0, k), floor(g * 5.0 + 0.5) / 5.0), c, c.a);
         } else if (max(max(hl, hr), max(hu, hd)) >= 0.0) {
-            vec3 e = es(p2.z, 2.0) ? h3(8., 3., 14.) : k < 1.5 ? h3(12., 9., 34.) : k < 2.5 ? h3(26., 9., 14.) : k < 3.5 ? h3(8., 18., 14.) : k < 4.5 ? h3(12., 5., 18.) : h3(52., 58., 84.);
+            vec3 e = es(p2.z, 2.0) ? h3(8., 3., 14.) : k < 1.5 ? h3(12., 9., 34.) : k < 2.5 ? h3(26., 9., 14.) : k < 3.5 ? h3(8., 18., 14.) : k < 4.5 ? h3(12., 5., 18.) : k < 6.5 ? h3(52., 58., 84.) : h3(10., 10., 24.);
             c = vec4(mix(e, pinta(1.0, 4.0, k), p1.w * 0.85), 1.0);
         }
     } else {
@@ -519,7 +586,7 @@ void main() {
                 float s = 1.0 - n * 0.62 + 0.20 * beat;
                 col = pulso(clamp(floor(s * 5.4 + b * 0.5), 1.0, 5.0), k);
             } else if (es(m, 4.0)) col = lumbre(3.0 + step(0.0, sin(t * 50.0 + q.y * 3.0)), k);
-            else if (k > 5.5) col = pinta(1.0, clamp(floor(n * 5.2 + b * 0.4), 0.0, 5.0), k);
+            else if (es(k, 6.0)) col = pinta(1.0, clamp(floor(n * 5.2 + b * 0.4), 0.0, 5.0), k);
             else col = mix(pinta(1.0, 4.0, k), vec3(1.0), 0.4 + 0.4 * sin(t * 20.0));
         } else if (es(m, 5.0)) col = pulso(clamp(floor(i * n), 0.0, 5.0), k);
         // golpes: grietas con brasa
@@ -534,6 +601,8 @@ void main() {
         c = vec4(col, 1.0);
     }
     if (shade && h >= 0.0) c.rgb = o > 0.5 ? c.rgb : h3(6., 4., 14.);
+    // en el mundo de tinta el rojo es peligro: ella va en grises, y solo el Pulso conserva su color
+    if (es(p2.z, 4.0) && !(h >= 0.0 && es(m, 5.0))) c.rgb = vec3(dot(c.rgb, vec3(0.30, 0.52, 0.18)));
     // se arma o se deshace por cuadritos
     if (p2.y > 0.0) {
         float d = hash(floor(q * 1.3) + 11.0) * 0.6 + 0.4 * hash(floor(q * 3.1));

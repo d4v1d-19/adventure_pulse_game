@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "pulso_travesia"
-version = "6.0.0"
+version = "6.2.0"
 dependencies = [
  "fontdue",
  "macroquad",

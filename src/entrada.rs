@@ -355,6 +355,11 @@ impl Game {
     }
 
     /// ¿El jefe está entrando? No ataca y no se le puede pegar.
+    /// Para las pruebas: en qué va la entrada (segundos, cuánto dura, lo que ya hizo, pedazos).
+    pub fn intro_state(&self) -> Option<(f32, f32, u8, usize)> {
+        self.intro.as_ref().map(|i| (i.a, i.end, i.done, i.bits.len()))
+    }
+
     pub fn staging(&self) -> bool {
         self.stage == Stage::Boss && self.intro.as_ref().is_some_and(|i| i.holds())
     }
@@ -441,7 +446,8 @@ impl Game {
                 .on_stage()
                 .is_some_and(|i| i.show != Show::Own && i.t > 0.25 && i.a < i.hit);
         // mientras se presenta, las franjas siguen: cuando se van, ya se puede disparar
-        let goal = if (show || self.debut()) && self.mode == Mode::Play {
+        // (las franjas de una mirada las pone ella)
+        let goal = if (show || self.debut()) && !self.gazing() && self.mode == Mode::Play {
             1.0
         } else {
             0.0

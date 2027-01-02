@@ -179,10 +179,14 @@ impl Game {
 
     /// Por dónde van a pasar las balas cuando te muevas.
     pub fn draw_still_paths(&self) {
-        if self.rift.world != Some(World::Still) || !matches!(self.rift.phase, Phase::In) {
+        let k = if self.flota.walk > 0.0 {
+            // (con el Pulso de la MINUTERA pasa lo mismo en cualquier lado)
+            1.0 - self.flota.walk_k.min(1.0)
+        } else if self.rift.world == Some(World::Still) && matches!(self.rift.phase, Phase::In) {
+            1.0 - self.rift.still.k.min(1.0)
+        } else {
             return;
-        }
-        let k = 1.0 - self.rift.still.k.min(1.0);
+        };
         if k < 0.1 {
             return;
         }

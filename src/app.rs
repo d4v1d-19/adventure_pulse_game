@@ -76,9 +76,9 @@ fn build_atlas() -> Atlas {
         let side = crate::cascos::BOX[w - 1] as f32;
         (Art::Form(w, k), ((side * k).ceil() as usize).max(5) | 1)
     };
-    arts.extend((1..=7).map(|w| sized(w, 1.0)));
+    arts.extend((1..=8).map(|w| sized(w, 1.0)));
     arts.extend(
-        (1..=7)
+        (1..=8)
             .flat_map(|w| (0..COPIES).map(move |i| (w, i)))
             .map(|(w, i)| sized(w, copy_scale(i))),
     );
@@ -346,7 +346,7 @@ pub async fn run() {
             if is_key_pressed(KeyCode::T) {
                 game.buy_extra();
             }
-            const KEYS: [KeyCode; 8] = [
+            const KEYS: [KeyCode; 9] = [
                 KeyCode::Key1,
                 KeyCode::Key2,
                 KeyCode::Key3,
@@ -355,6 +355,7 @@ pub async fn run() {
                 KeyCode::Key6,
                 KeyCode::Key7,
                 KeyCode::Key8,
+                KeyCode::Key9,
             ];
             for (i, k) in KEYS.into_iter().enumerate() {
                 if is_key_pressed(k) {
@@ -484,9 +485,7 @@ pub async fn run() {
                         game.flota.due = true;
                     } else {
                         let f = Form::from_id(game.run.form as u8 + 1);
-                        if f == Form::Eclipse {
-                            game.run.dark = crate::eclipse::Dark::Yours;
-                        }
+                        game.grant_form(f);
                         game.swap_to(f);
                     }
                 }

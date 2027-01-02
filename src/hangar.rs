@@ -1,10 +1,10 @@
 //! Elegir con cuál de tus versiones sigues.
 //!
-//! Ocho franjas inclinadas, una por realidad: en cada una vuela su nave sobre su propio mundo. La
+//! Nueve franjas inclinadas, una por realidad: en cada una vuela su nave sobre su propio mundo. La
 //! que está abierta dice cómo pelea, qué ventaja trae y cuál es su punto débil; tocarla otra vez es
 //! seguir con ella. Cambiar es opcional: empieza abierta la que ya traes, hay un botón para dejarlo
-//! así, y una estrella señala la que más te sirve en ese momento. La última es la legendaria, que
-//! solo se ve de lejos hasta que la rescatas.
+//! así, y una estrella señala la que más te sirve en ese momento. Solo se pueden elegir las que ya
+//! ganaste en su realidad (`encuentro.rs`): las demás se ven de lejos, con la pista de dónde están.
 
 use crate::alterno::*;
 use crate::criaturas::Pose;
@@ -58,6 +58,7 @@ fn fit(f: Form) -> (f32, f32) {
         Form::Throne => (31.0, 0.74),
         Form::Paper => (25.0, 0.98),
         Form::Light => (23.0, 0.96),
+        Form::Minute => (27.0, 0.94),
         Form::Eclipse => (25.0, 0.98),
     }
 }
@@ -140,6 +141,7 @@ impl Game {
             && self.nest.breach <= 0.0
             && !self.titan_hush()
             && !self.debut()
+            && !self.gazing()
             && !self.rescuing()
             && !self.fenix.rising()
             && !self.staging()
@@ -157,12 +159,9 @@ impl Game {
         self.flota.due = false;
         let best = self.best_form() as usize;
         // empieza en la que traes: si no quieres cambiar, basta con un toque
-        let gift = std::mem::take(&mut self.flota.found);
-        let sel = if gift {
-            Form::Eclipse as usize
-        } else {
-            self.run.form as usize
-        };
+        let gift = self.flota.found.take().filter(|f| self.has_form(*f));
+        let sel = gift.unwrap_or(self.run.form) as usize;
+        let gift = gift.is_some();
         let mut from = [None; N];
         for (f, p) in self.flota.seats.drain(..) {
             from[f as usize] = Some(p);
@@ -217,8 +216,10 @@ impl Game {
             (Form::Throne, 0.22 + 0.30 * around),
             (Form::Paper, 0.26 + 0.90 * rain + 0.35 * hurt - 1.5 * hot),
             (Form::Light, 0.32 + 0.13 * rows + 0.42 * rain),
+            (Form::Minute, 0.30 + 0.55 * boss + 0.30 * rain),
         ]
         .into_iter()
+        .filter(|x| self.has_form(x.0))
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map_or(Form::Own, |x| x.0)
     }
@@ -236,9 +237,19 @@ impl Game {
             return;
         }
         let f = FORMS[h.sel];
+        let gift = h.gift;
         self.hangar = None;
         self.resume_play();
         self.swap_to(f);
+        if gift && self.run.form == Form::Own {
+            // te quedaste en la tuya: que sepa que la otra lo espera en el hangar
+            let how = if self.pad.enabled {
+                "EN LA PAUSA PUEDES ABRIR EL HANGAR CUANDO QUIERAS"
+            } else {
+                "CON LA TECLA V ABRES EL HANGAR CUANDO QUIERAS"
+            };
+            self.tip = Some(("TE ESPERA EN EL HANGAR".into(), how.into(), 7.0));
+        }
     }
 
     /// Se ve la franja `i`.
@@ -406,6 +417,11 @@ impl Game {
                 ambient: World::Throne.ambient() * 1.25,
                 ..base
             },
+            Form::Minute => AltLook {
+                id: STILL,
+                ambient: World::Still.ambient(),
+                ..base
+            },
             _ => base,
         };
         let m = if look.id >= crate::suelos::FIRST {
@@ -519,23 +535,31 @@ impl Game {
         let c = |c: Color, k: f32| alpha(c, open * k);
         // primero se parte todo en renglones, para saber cuánto ocupa
         let mut rows: Vec<(String, f32, bool, Color)> = Vec::new();
-        for l in wrap(txt, f.tale(), room) {
+        let mine = self.has_form(f);
+        // de las que no conoces ni la historia se sabe
+        let known = self.knows(f) || self.form_lost(f) || f == Form::Eclipse;
+        for l in wrap(txt, f.tale(), room).into_iter().filter(|_| known) {
             rows.push((l, 0.0, false, pal(21)));
         }
-        let mine = self.has_form(f);
         let says = match (mine, self.run.dark) {
-            (true, _) => vec![(f.gun(), WHITE), (f.perk(), pal(12)), (f.flaw(), pal(29))],
+            (true, _) => vec![
+                (f.gun(), WHITE),
+                (f.perk(), pal(12)),
+                (f.flaw(), pal(29)),
+                (f.pulse(), pal(18)),
+            ],
             _ if self.form_lost(f) => vec![("SU REALIDAD SE APAGÓ", pal(29)), ("YA NO HAY A QUIÉN LLAMAR", pal(21))],
             (_, Dark::Taken) => vec![
                 ("EL CORAZÓN SE LA QUEDÓ", pal(29)),
                 ("DIJO QUE ERA SUFICIENTE", pal(21)),
             ],
-            _ => vec![
-                ("SIGUE CONGELADA EN EL BORDE DEL AGUJERO NEGRO", WHITE),
-                ("ENTRA AHÍ, ACÉRCATE A ELLA Y SÁCALA", pal(12)),
+            _ if !known => vec![
+                ("TODAVÍA NO CONOCES SU REALIDAD", WHITE),
+                ("CRUZA GRIETAS: EN ALGUNA VUELA ELLA", pal(12)),
             ],
+            _ => vec![(f.find()[0], WHITE), (f.find()[1], pal(12))],
         };
-        for (s, col) in says {
+        for (s, col) in says.into_iter().filter(|x| !x.0.is_empty()) {
             for (n, l) in wrap(txt, s, room - 8.0).into_iter().enumerate() {
                 rows.push((l, 8.0, n == 0, col));
             }
@@ -553,14 +577,21 @@ impl Game {
             }
             slab(q, Color::new(0.04, 0.03, 0.09, 0.80 * open));
             let mut y = y0 + 15.0;
-            shade(f.name(), edge(y), y, 16, c(coat, 1.0));
+            let name = if known { f.name() } else { "???" };
+            shade(name, edge(y), y, 16, c(coat, 1.0));
             y += 10.0;
             if f == Form::Eclipse {
                 let gold = if (t * 1.3).fract() < 0.12 { WHITE } else { pal(10) };
                 let x = edge(y) + txt.width(f.name(), 16) + 8.0;
                 shade("LEGENDARIA", x, y - 10.0, 8, c(gold, 1.0));
             }
-            text(f.world(), edge(y), y, 8, c(pal(20), 1.0));
+            text(
+                if known { f.world() } else { "REALIDAD ???" },
+                edge(y),
+                y,
+                8,
+                c(pal(20), 1.0),
+            );
             y += 9.0;
             for (l, off, dot, col) in &rows {
                 if *dot {
@@ -675,7 +706,7 @@ impl Game {
             let k = (1.0 - ease(0.10, 0.45, h.wide[i])) * see;
             if k > 0.02 {
                 // el nombre de las cerradas, letra bajo letra
-                let s: Vec<char> = if self.has_form(f) || self.form_lost(f) {
+                let s: Vec<char> = if self.knows(f) || self.form_lost(f) {
                     tr(f.name()).chars().collect()
                 } else {
                     "???".chars().collect()

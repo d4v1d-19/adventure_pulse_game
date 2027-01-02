@@ -367,7 +367,7 @@ impl Game {
         let b = self.bounds;
         // el de siempre dura lo justo para reconocerlo
         self.boss = Some(Box::new(Coro::mutant(l.zone(), Mutation::None, b, k * 0.34)));
-        let max = (70.0 * k).max(self.run.arms.pace() * SECS);
+        let max = (70.0 * k).max(self.run.arms.pace() * SECS) * (1.0 + 0.5 * (self.read_hold() - 1.0));
         self.titan = Some(Box::new(crate::titanes::Titan::Last(Box::new(Ultimo::new(l, b, max)))));
     }
 

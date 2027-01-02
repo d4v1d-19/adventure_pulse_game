@@ -589,6 +589,7 @@ impl Game {
             self.draw_power(mats);
             self.draw_pit(mats);
             self.draw_fallen(mats);
+            self.draw_meet(mats);
         }
         if player_visible && self.mode == Mode::Play {
             self.draw_wings(mats);
@@ -950,6 +951,7 @@ impl Game {
         }
         self.draw_nova_labels(txt);
         self.draw_rift_labels(txt, mats);
+        self.draw_meet_labels(txt);
         self.draw_wanted_labels(txt);
         if self.mode == Mode::Play {
             self.draw_duo_labels(txt);
@@ -1787,6 +1789,11 @@ impl Game {
             return;
         }
 
+        if self.gazing() {
+            // solo lo que estás mirando
+            self.draw_gaze(txt, mats);
+            return;
+        }
         if self.titan_hush() {
             self.draw_words(txt, mats);
             self.draw_card(txt, mats, lx);
@@ -1999,7 +2006,15 @@ impl Game {
                 draw_rectangle(x0 + w + 6.0, 34.0, (bw * k).round(), 1.0, pal(11));
             }
         } else if let Some((name, (hp, max))) = boss_hp {
-            text_c(name, cx, 10.0, 8, pal(8));
+            // si el Corazón lo está sosteniendo, lo dice ahí mismo
+            let held = self.run.file.holding > 0.0 && (t * 5.0).fract() < 0.7;
+            text_c(if held { "EL CORAZÓN LO SOSTIENE" } else { name }, cx, 10.0, 8, pal(8));
+            if let Some(k) = self.read_bar() {
+                // cuánto lleva leído de esta pelea: una raya suya encima de la barra
+                let w = (barw * k).round();
+                draw_rectangle(x0, 12.0, w, 1.0, pal(8));
+                draw_rectangle(x0 + w - 1.0, 11.0, 2.0, 2.0, WHITE);
+            }
             draw_rectangle(x0 - 1.0, 13.0, barw + 2.0, 6.0, pal(25));
             draw_rectangle(
                 x0,
@@ -2376,8 +2391,8 @@ impl Game {
             let c = if blink { WHITE } else { pal(18) };
             frame(q.x, q.y, q.w, q.h, 1.0, c);
             let s = match (self.run.form, touch) {
-                (Form::Own, true) => "VOLAR EN ECLIPSE",
-                (Form::Own, false) => "V: VOLAR EN ECLIPSE",
+                (Form::Own, true) => "ABRIR EL HANGAR",
+                (Form::Own, false) => "V: ABRIR EL HANGAR",
                 (_, true) => "VOLVER A TU NAVE",
                 (_, false) => "V: VOLVER A TU NAVE",
             };

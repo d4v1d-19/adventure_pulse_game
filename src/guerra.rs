@@ -64,7 +64,15 @@ pub struct Flagship {
     /// Segundos desde que cayó el núcleo (negativo = todavía pelea).
     doom: f32,
     pops: f32,
+    /// Segundos para la próxima ráfaga de tu flota sobre lo que le falte.
+    focus: f32,
 }
+
+/// Segundos con la insignia enfrente tras los que tu flota concentra el fuego, y cada cuánto tira.
+const FOCUS_AT: f32 = 40.0;
+const FOCUS_EVERY: f32 = 0.6;
+/// Lo que le quita cada bala de los tuyos (a la insignia del primer escenario).
+const CHIP: f32 = 0.35;
 
 /// Cuánto avisa el rayo aliado y cuánto dura.
 /// Lo que tarda en salir del salto la nave insignia.
@@ -90,6 +98,8 @@ pub struct War {
     /// La insignia aliada, que se asoma para el tiro final (0..1).
     savior: f32,
     done: bool,
+    /// Ya se partió la nave que se ve al llegar.
+    shown: bool,
 }
 
 impl War {
@@ -242,7 +252,29 @@ impl Game {
 
     pub fn update_war(&mut self, dt: f32) {
         let t = self.rift.t;
-        self.war_background(dt);
+        // al llegar, mientras miras, la batalla de lejos sigue a su paso (y se nota)
+        let look = self.gaze.as_ref().map(|g| (g.t, g.k()));
+        match look {
+            Some((at, k)) => {
+                self.war_background(dt * (1.0 + 3.4 * k));
+                let w = &mut self.rift.war;
+                if at > 2.3 && !w.shown {
+                    // una de las grandes se parte delante de ti
+                    w.shown = true;
+                    let c = &mut w.back[3];
+                    c.sink = 0.01;
+                    let p = c.at;
+                    for _ in 0..5 {
+                        let q = p + vec2(gen_range(-0.09, 0.09), gen_range(-0.03, 0.03));
+                        w.glow.push((q, gen_range(0.9, 1.6)));
+                    }
+                    self.shake = self.shake.max(5.0);
+                    self.flash = self.flash.max(0.12);
+                    self.snd(Sfx::Collapse);
+                }
+            }
+            None => self.war_background(dt),
+        }
         let w = &mut self.rift.war;
         if w.ally == 0 && t > 17.0 {
             // no te decidiste: decide el que menos te debe
@@ -389,6 +421,7 @@ impl Game {
             lance: 5.0,
             doom: -1.0,
             pops: 0.0,
+            focus: 0.0,
         });
         self.snd(Sfx::Warning);
         self.snd(Sfx::Charge);
@@ -486,18 +519,71 @@ impl Game {
             }
             // los tuyos también le pegan
             let ally = self.rift.war.ally;
+            // Si la batalla se alarga, tu flota concentra el fuego en lo que le falte: primero los
+            // generadores, después el núcleo. Qué tan rápido cae lo decides tú; que no sea eterno,
+            // ellos.
+            let late = f.t > FOCUS_AT;
+            if late && here && ally != 0 {
+                f.focus -= dt;
+                if f.focus <= 0.0 {
+                    f.focus = FOCUS_EVERY;
+                    let at = f
+                        .guns
+                        .iter()
+                        .find(|g| g.gen && g.hp > 0.0)
+                        .map(|g| f.pos + g.off)
+                        .unwrap_or_else(|| core_at(&f, &hull));
+                    for k in 0..2 {
+                        let from = vec2(-8.0 - 16.0 * k as f32, at.y + gen_range(-28.0, 28.0));
+                        let v = dir_or(at - from, Vec2::X) * 330.0;
+                        self.team_shot(from, v, ShotKind::Dot, ally);
+                    }
+                }
+            }
             let mut chip = 0.0;
             self.ebullets.retain(|e| {
                 let hit = e.team == ally && ally != 0 && hull.inside(vec2(-(e.pos.x - f.pos.x), e.pos.y - f.pos.y));
                 if hit {
-                    chip += 0.35;
+                    chip += CHIP;
                 }
                 !hit
             });
             if chip > 0.0 {
+                // (a una insignia más dura le pegan igual de fuerte en proporción)
+                let chip = chip * (f.max / 46.0 / 0.62).max(1.0);
                 let n = f.guns.iter().filter(|g| g.hp > 0.0).count();
-                if let Some(g) = f.guns.iter_mut().filter(|g| g.hp > 0.0).nth(gen_range(0, n.max(1))) {
+                let pick = if late {
+                    f.guns.iter().position(|g| g.gen && g.hp > 0.0)
+                } else {
+                    None
+                }
+                .or_else(|| {
+                    let k = gen_range(0, n.max(1));
+                    f.guns
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, g)| g.hp > 0.0)
+                        .nth(k)
+                        .map(|(i, _)| i)
+                });
+                if let Some(i) = pick {
+                    let g = &mut f.guns[i];
                     g.hp -= chip;
+                    g.hit = 0.06;
+                    if g.hp <= 0.0 {
+                        let (q, gen) = (f.pos + g.off, g.gen);
+                        let open = gen && !f.guns.iter().any(|g| g.gen && g.hp > 0.0);
+                        self.war_gun_fell(q, gen, open, f.pos);
+                    }
+                } else if !f.guns.iter().any(|g| g.gen && g.hp > 0.0) {
+                    // ya sin escudo (y sin cañones), todo le llega al núcleo
+                    f.core -= chip * if f.t > 70.0 { 1.2 } else { 0.5 };
+                    f.hit = 0.06;
+                }
+                // ya sin escudo, lo de tu flota también le llega al núcleo: la batalla no se queda
+                // esperándote para siempre
+                if pick.is_some() && !f.guns.iter().any(|g| g.gen && g.hp > 0.0) {
+                    f.core -= chip * if f.t > 70.0 { 1.2 } else { 0.5 };
                 }
             }
             if f.core <= 0.0 {
@@ -611,16 +697,8 @@ impl Game {
                 }
             }
             if let Some((q, gen)) = fell {
-                self.boom(q, if gen { 12.0 } else { 8.0 }, Ramp::Fire);
-                self.spawn_gems(q, 5);
-                self.shake = self.shake.max(4.0);
-                self.add_score(400, q, false);
-                if gen && !f.guns.iter().any(|g| g.gen && g.hp > 0.0) {
-                    self.banner("SIN ESCUDO", "EL NÚCLEO ESTÁ AL AIRE", Ramp::Gold);
-                    self.snd(Sfx::ShieldBreak);
-                    self.push_wave(f.pos, 2.4, 380.0);
-                    self.shake = self.shake.max(7.0);
-                }
+                let open = gen && !f.guns.iter().any(|g| g.gen && g.hp > 0.0);
+                self.war_gun_fell(q, gen, open, f.pos);
             }
             if !hit {
                 let shield = f.guns.iter().any(|g| g.gen && g.hp > 0.0);
@@ -643,6 +721,21 @@ impl Game {
         }
         self.rift.war.flag = Some(f);
         hit
+    }
+
+    /// Se rompió un cañón o un generador de la insignia (en `q`); con `open`, era el último
+    /// generador y el núcleo queda al aire.
+    fn war_gun_fell(&mut self, q: Vec2, gen: bool, open: bool, ship: Vec2) {
+        self.boom(q, if gen { 12.0 } else { 8.0 }, Ramp::Fire);
+        self.spawn_gems(q, 5);
+        self.shake = self.shake.max(4.0);
+        self.add_score(400, q, false);
+        if open {
+            self.banner("SIN ESCUDO", "EL NÚCLEO ESTÁ AL AIRE", Ramp::Gold);
+            self.snd(Sfx::ShieldBreak);
+            self.push_wave(ship, 2.4, 380.0);
+            self.shake = self.shake.max(7.0);
+        }
     }
 
     pub fn war_touch(&self, p: Vec2) -> Option<Blow> {

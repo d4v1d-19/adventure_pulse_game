@@ -2,6 +2,7 @@
 //
 // mood: centro (xy), radio y párpado (0 cerrado, 1 abierto; de 1 a 2 la pupila se traga la pantalla)
 // mood2: hacia dónde mira (xy), estación (0 verano, 1 otoño, 2 invierno, 3 primavera) y enojo
+// tint: el mirador (0..1: se ve de lejos, con su sol), cuánta aurora hay y qué tan alto va el sol
 vec3 pickS(float s, vec3 a, vec3 b, vec3 c, vec3 d) {
     return s < 1.0 ? mix(a, b, s) : s < 2.0 ? mix(b, c, s - 1.0) : mix(c, d, clamp(s - 2.0, 0.0, 1.0));
 }
@@ -23,6 +24,31 @@ void ground(vec2 q, vec2 ip, out vec3 alb, out vec3 n, out vec3 emis) {
     vec2 w = (ip + 0.5 - mood.xy) / R;
     float d = length(w);
     float a = atan(w.y, w.x);
+    float vista = tint.x;
+    float au = tint.y;
+    // de dónde viene la luz, en la pantalla
+    vec2 sdir = vec2(-0.80, -0.59);
+    float dawn = 0.0;
+    if (vista > 0.01) {
+        // amanece: el sol asoma por detrás del planeta y sube
+        vec2 sp = sdir * (0.86 + 0.62 * tint.z);
+        vec2 sv = w - sp;
+        float sd = length(sv);
+        float sa = atan(sv.y, sv.x);
+        float core = 0.105;
+        float rays = pow(max(cos(sa * 4.0 + 0.4), 0.0), 34.0) * exp(-sd / 1.15) + 0.6 * pow(max(cos(sa * 9.0 - 0.7 + time * 0.05), 0.0), 60.0) * exp(-sd / 0.62);
+        float glow = 0.70 * exp(-sd / 0.16) + 0.30 * exp(-sd / 0.55) + 0.55 * rays;
+        vec3 sun = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.96, 0.82), smoothstep(0.30, 0.0, sd));
+        c += sun * glow * vista;
+        if (sd < core) c = mix(c, vec3(1.0, 0.98, 0.90), vista);
+        // dos reflejos del lente, del otro lado
+        float g1 = length(w + sp * 0.55) - 0.11;
+        float g2 = length(w + sp * 1.05) - 0.19;
+        if (abs(g1) < 0.012 || abs(g2) < 0.010) c += vec3(0.55, 0.75, 1.0) * 0.16 * vista;
+        if (g1 < 0.0) c += vec3(1.0, 0.7, 0.5) * 0.05 * vista;
+        c = floor(c * 20.0 + bayer4(ip)) / 20.0;
+        dawn = vista * smoothstep(0.75, 0.0, sd - 0.55);
+    }
     vec3 air = mix(pickS(S, vec3(0.22, 0.86, 0.72), vec3(1.0, 0.62, 0.28), vec3(0.62, 0.86, 1.0), vec3(1.0, 0.62, 0.80)), vec3(1.0, 0.24, 0.16), mad * 0.65);
     // el anillo de pedazos que le has arrancado, la mitad de atrás
     vec2 b = vec2(w.x * 0.96 - w.y * 0.28, (w.y * 0.96 + w.x * 0.28) * 3.4);
@@ -153,9 +179,20 @@ void ground(vec2 q, vec2 ip, out vec3 alb, out vec3 n, out vec3 emis) {
             if (S > 2.6 && dn - e.y < 0.05 && e.y > 0.0) o = mix(o, vec3(0.75, 0.95, 1.0), 0.6);
             g = o;
         }
+        if (au > 0.01) {
+            // aurora: cortinas que bailan sobre el polo
+            float lat = -w.y;
+            float band = smoothstep(0.46, 0.70, lat) * (1.0 - smoothstep(0.84, 0.99, lat));
+            float fold = soft(vec2(w.x * 7.0 + time * 0.30, lat * 3.0));
+            float ray = 0.5 + 0.5 * sin(w.x * 52.0 + fold * 9.0 + time * 1.6);
+            vec3 ac = mix(vec3(0.22, 1.0, 0.55), vec3(0.86, 0.36, 1.0), smoothstep(0.50, 0.92, lat + 0.18 * fold));
+            g += ac * au * band * (0.30 + 0.70 * ray) * 0.85;
+        }
         // atmósfera
         float fres = pow(1.0 - z, 3.2);
         g += air * fres * (0.25 + 0.9 * max(dot(nn, L) + 0.25, 0.0));
+        // el borde por donde sale el sol se enciende
+        g += vec3(1.0, 0.86, 0.62) * dawn * pow(1.0 - z, 5.0) * max(dot(normalize(w + 0.0001), sdir) + 0.2, 0.0) * 1.6;
         c = floor(g * 17.0 + bayer4(ip) * 0.92) / 17.0;
         if (ring > 0.5 && b.y >= 0.0) c = rock;
         // al dilatarse, la pupila se traga todo: un túnel
@@ -163,7 +200,21 @@ void ground(vec2 q, vec2 ip, out vec3 alb, out vec3 n, out vec3 emis) {
     } else {
         float gl = (d - 1.0) * R;
         float side = 0.35 + 0.75 * max(dot(normalize(w), vec2(-0.80, -0.59)) + 0.35, 0.0);
-        c += air * side * (0.62 * exp(-gl / 5.0) + 0.24 * exp(-gl / 26.0));
+        c += air * side * (0.62 * exp(-gl / 5.0) + 0.24 * exp(-gl / 26.0)) * (1.0 + 0.8 * dawn);
+        if (au > 0.01) {
+            // las cortinas suben hacia el espacio
+            float up = -w.y / d;
+            float hh = d - 1.0;
+            // (del lado del sol no se ven: ahí manda el sol)
+            float away = smoothstep(-0.62, -0.10, w.x / d);
+            float wave = soft(vec2(a * 5.0 + time * 0.12, time * 0.21));
+            float band = smoothstep(0.30, 0.74, up) * away * exp(-hh * (3.0 + 2.6 * wave));
+            float ray = 0.5 + 0.5 * sin(a * 46.0 + time * 1.3 + 5.0 * wave);
+            ray *= 0.55 + 0.45 * sin(a * 13.0 - time * 0.7);
+            vec3 ac = mix(vec3(0.22, 1.0, 0.55), vec3(0.86, 0.36, 1.0), clamp(hh * 2.6 + 0.25 * wave, 0.0, 1.0));
+            c += ac * au * band * (0.22 + 0.78 * ray) * 1.25;
+            c = floor(c * 20.0 + bayer4(ip)) / 20.0;
+        }
         if (ring > 0.5 && b.y >= 0.0) c = rock;
     }
     float dl = clamp(mood.w - 1.0, 0.0, 1.0);

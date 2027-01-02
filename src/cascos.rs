@@ -10,21 +10,22 @@ use std::f32::consts::PI;
 type Px = Option<(f32, f32, usize, bool)>;
 
 /// Lado del dibujo de cada una, a tamaño natural.
-pub const BOX: [usize; 7] = [25, 29, 31, 33, 23, 23, 29];
+pub const BOX: [usize; 8] = [25, 29, 31, 33, 23, 23, 27, 29];
 
 /// Su contorno.
-pub const EDGE: [[f32; 3]; 7] = [
+pub const EDGE: [[f32; 3]; 8] = [
     [0.045, 0.035, 0.130],
     [0.100, 0.034, 0.050],
     [0.032, 0.072, 0.056],
     [0.045, 0.018, 0.066],
     [0.200, 0.225, 0.330],
     [0.010, 0.065, 0.120],
+    [0.060, 0.045, 0.100],
     // a la oscura le da la vuelta la luz
     [0.620, 0.250, 0.170],
 ];
 
-pub const PAINTS: [[[u32; 6]; 6]; 7] = [
+pub const PAINTS: [[[u32; 6]; 6]; 8] = [
     // la de la noche
     [
         [0x161238, 0x2b2466, 0x4a3f9c, 0x7a6fd0, 0xb9b2f2, 0xf2f0ff],
@@ -79,6 +80,15 @@ pub const PAINTS: [[[u32; 6]; 6]; 7] = [
         [0x7a1488, 0xc024c0, 0xff50e0, 0xff8cec, 0xffd8fa, 0xffffff],
         [0x7a1488, 0xc024c0, 0xff50e0, 0xff8cec, 0xffd8fa, 0xffffff],
     ],
+    // la del reloj: aguja de acero pavonado, latón, carátula crema
+    [
+        [0x0c1424, 0x18304c, 0x2c5278, 0x4c82a8, 0x8cbcd4, 0xe0f4fc],
+        [0x5a3a0c, 0x94661a, 0xcc9a30, 0xf0c858, 0xffeaa0, 0xffffff],
+        [0x6a5a44, 0xa8987a, 0xd8ccae, 0xf0e8d0, 0xfcf8ec, 0xffffff],
+        [0x14121a, 0x2a2630, 0x4a4450, 0x787080, 0xa8a0ac, 0xe8e0e8],
+        [0x8a1c0c, 0xd8481c, 0xff8a24, 0xffc848, 0xfff2a4, 0xffffff],
+        [0x7a1233, 0xb81d47, 0xe83a5f, 0xff7a86, 0xffc2b8, 0xffffff],
+    ],
     // la que cayó
     [
         [0x05030c, 0x0d091b, 0x1a122f, 0x2f224c, 0x58427a, 0xba96c4],
@@ -108,7 +118,7 @@ fn cap(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 }
 
 /// Cuál casco: 1 la de la noche, 2 la guerra, 3 los dinosaurios, 4 el trono, 5 papel, 6 luz, 7 la
-/// que cayó al agujero negro.
+/// del reloj, 8 la que cayó al agujero negro.
 pub fn hull(which: usize, q: Vec2) -> Px {
     match which {
         1 => moon(q),
@@ -117,6 +127,7 @@ pub fn hull(which: usize, q: Vec2) -> Px {
         4 => throne(q),
         5 => crane(q),
         6 => arrow(q),
+        7 => clock(q),
         _ => claw(q),
     }
 }
@@ -457,6 +468,80 @@ fn arrow(q: Vec2) -> Px {
     Some((1.0, 0.9, 0, false))
 }
 
+/// La del reloj: una carátula con su engrane, la aguja grande por proa y la corona atrás.
+fn clock(q: Vec2) -> Px {
+    let (x, y) = (q.x, q.y.abs());
+    let c = vec2(x + 1.5, y).length();
+    // el Pulso, en el eje de las agujas
+    if c < 1.25 {
+        return Some((3.6, 1.0, 5, true));
+    }
+    if c < 4.7 {
+        // la carátula: la aguja de las horas y las marcas de los cuartos
+        let hand = cap(q, vec2(-1.5, 0.0), vec2(-3.4, -2.7)) < 0.55;
+        let mark = c > 3.5 && ((x + 1.5).abs() < 0.55 || y < 0.55);
+        let dark = hand || mark;
+        return Some((
+            2.8 + dome(c - 4.7, 2.2) * 0.4,
+            if dark { 0.5 } else { 1.12 },
+            if dark { 3 } else { 2 },
+            false,
+        ));
+    }
+    // el aro de latón, con dientes
+    let an = y.atan2(x + 1.5);
+    let rim = if (an * 12.0 / PI).fract() < 0.5 { 6.7 } else { 6.05 };
+    if c < rim {
+        return Some((
+            2.1 + (rim - c).min(1.0) * 0.9,
+            if c > 5.7 { 0.88 } else { 1.25 },
+            1,
+            false,
+        ));
+    }
+    // la aguja grande: derecha y, cerca de la punta, un rombo calado
+    if x > 4.0 && x < 12.7 {
+        let w = if x < 8.0 {
+            0.9
+        } else if x < 10.0 {
+            0.9 + (x - 8.0) * 0.8
+        } else {
+            2.5 * (1.0 - (x - 10.0) / 2.7)
+        };
+        if y < w {
+            let hole = x > 8.6 && x < 10.8 && y < 0.6;
+            return Some((1.8 + tube(y, w.max(0.3)), if hole { 0.45 } else { 1.12 }, 0, false));
+        }
+    }
+    // la corona para darle cuerda y su argolla
+    if x < -7.0 && x > -9.4 && y < 1.5 {
+        return Some((
+            1.5 + tube(y, 1.5),
+            if (y * 1.9).fract() < 0.4 { 0.6 } else { 1.0 },
+            3,
+            false,
+        ));
+    }
+    let ring = vec2(x + 10.7, y).length();
+    if ring < 1.9 && ring > 0.95 {
+        return Some((1.2, 1.15, 1, false));
+    }
+    // dos engranes que le asoman por los lados
+    let g = vec2(x + 4.6, y - 6.3).length();
+    if g < 2.3 {
+        return Some((1.0, if g < 0.7 { 0.5 } else { 0.95 }, 1, false));
+    }
+    // dos toberas pegadas a la caja
+    if x < -5.2 && x > -8.1 && (y - 3.7).abs() < 1.0 {
+        return Some(if x < -7.3 {
+            (0.9, 1.0, 4, true)
+        } else {
+            (1.0 + tube(y - 3.7, 1.0), 0.85, 3, false)
+        });
+    }
+    None
+}
+
 /// Tu nave al revés: alas hacia adelante, garras y dos huecos donde iban el piloto y el Pulso.
 fn claw(q: Vec2) -> Px {
     let (x, y) = (q.x, q.y.abs());
@@ -518,7 +603,7 @@ mod tests {
     #[test]
     fn caben_en_su_cuadro() {
         let mut areas = Vec::new();
-        for w in 1..=7 {
+        for w in 1..=8 {
             let half = BOX[w - 1] as f32 * 0.5;
             let (mut n, mut heart) = (0, false);
             for i in -44..=44 {

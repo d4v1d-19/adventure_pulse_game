@@ -60,7 +60,8 @@ impl Form {
             Form::Throne => Some(World::Throne),
             Form::Paper => Some(World::Page),
             Form::Light => Some(World::Grid),
-            Form::Own | Form::Eclipse => None,
+            // (allá el tiempo solo camina con ella: mientras no está, no pasa nada)
+            Form::Own | Form::Minute | Form::Eclipse => None,
         }
     }
 
@@ -110,12 +111,12 @@ pub struct Rescue {
 #[derive(Default)]
 pub struct Debt {
     /// Rondas seguidas que lleva cada una lejos de su realidad.
-    pub away: [u8; 8],
+    pub away: [u8; 9],
     /// Segundos volados con cada una en este escenario.
-    secs: [f32; 8],
+    secs: [f32; 9],
     /// Las que ya no vienen (su realidad se apagó) y las que quedaron en paz.
-    pub lost: u8,
-    pub calm: u8,
+    pub lost: u16,
+    pub calm: u16,
     pub tears: Vec<Tear>,
     next: f32,
     /// La que llama, mientras se lee el aviso.
@@ -132,8 +133,8 @@ impl Debt {
     }
 }
 
-fn bit(f: Form) -> u8 {
-    1 << f as u8
+fn bit(f: Form) -> u16 {
+    1 << f as u16
 }
 
 impl Game {
@@ -579,7 +580,7 @@ impl Game {
             }
             return;
         }
-        if self.rift.phase != Phase::In {
+        if self.rift.phase != Phase::In || self.gaze.is_some() {
             return;
         }
         let was = r.t;
@@ -629,7 +630,7 @@ impl Game {
     }
 
     /// La realidad de papel no tiene guerra propia: de vez en cuando cruza algo doblado.
-    fn update_page(&mut self, dt: f32) {
+    pub fn update_page(&mut self, dt: f32) {
         self.spawn_t -= dt;
         if self.spawn_t <= 0.0 && self.foes.len() < 5 {
             self.spawn_t = gen_range(2.6, 4.0);

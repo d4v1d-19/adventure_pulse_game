@@ -95,7 +95,7 @@ fn crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
     u * v < 0.0 && w * z < 0.0
 }
 
-fn within(p: Vec2, poly: &[Vec2]) -> bool {
+pub fn within(p: Vec2, poly: &[Vec2]) -> bool {
     let mut on = false;
     let mut j = poly.len() - 1;
     for i in 0..poly.len() {
@@ -157,6 +157,7 @@ impl Game {
         if let Some(i) = closed {
             let pts: Vec<Vec2> = g.trail[i..].iter().map(|x| x.0).collect();
             if area(&pts) > 420.0 {
+                self.meet_loop(&pts);
                 let mut n = 0;
                 let mut fell = Vec::new();
                 g.bugs.retain_mut(|q| {

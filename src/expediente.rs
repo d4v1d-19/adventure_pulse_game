@@ -141,6 +141,15 @@ pub struct Expediente {
     /// sacarte el dato por las malas.
     pub press: f32,
     pressed: bool,
+    /// Qué tan atrasado iba al empezar la pelea con el jefe (0..1): eso lo sostiene; y si ya lo dijo.
+    pub hold: f32,
+    hold_said: bool,
+    /// La pelea de ahora: cuánto lleva leída (0..1), cuántos segundos le toma (0 = esta no la
+    /// sostiene), y hace cuánto paró un golpe que lo habría tumbado. Y si ya se explicó.
+    pub read: f32,
+    read_len: f32,
+    pub holding: f32,
+    hold_told: bool,
     /// Lo que ya se explicó en esta partida.
     told: [bool; 3],
     turn: usize,
@@ -170,6 +179,12 @@ impl Default for Expediente {
             clang: 0.0,
             press: 0.0,
             pressed: false,
+            hold: 0.0,
+            hold_said: false,
+            read: 0.0,
+            read_len: 0.0,
+            holding: 0.0,
+            hold_told: false,
             told: [false; 3],
             lap: 0,
             turn: 0,
@@ -184,6 +199,14 @@ const LATE: f32 = 0.04;
 const FAR: f32 = 0.16;
 /// Lo que le saca por segundo a la página más vacía cuando aprieta a fondo.
 const FEED: f32 = 0.013;
+/// Lo más que alarga a un jefe para alcanzar a leerte (0.6 = 60% más).
+pub const HOLD: f32 = 0.6;
+/// Segundos que le toma leer una pelea con un jefe (la primera de la partida, menos). Antes de
+/// eso no lo deja caer: le sostiene esta parte de la vida. Con el jefe ya en las últimas, se apura.
+const READ: f32 = 36.0;
+const READ_FIRST: f32 = 22.0;
+pub const GATE: f32 = 0.08;
+const HURRY: f32 = 1.7;
 
 /// Cuántas páginas puede tener cerradas, como mucho, después de `u` escenarios (con decimales).
 pub fn allowed(u: f32, short: usize) -> usize {
@@ -223,6 +246,7 @@ impl Expediente {
             held: self.held,
             ults: self.ults,
             told: self.told,
+            hold_told: self.hold_told,
             lap,
             ..Default::default()
         }
@@ -979,6 +1003,21 @@ impl Game {
                 }
             }
         }
+        if self.stage == Stage::Boss && (f.hold > 0.0 || f.read_len > 0.0 && f.read < 1.0) {
+            // mientras lo sostiene, lee: la página que menos tiene se va llenando
+            let open = ALL_PAGES
+                .into_iter()
+                .filter(|p| !f.done.contains(p))
+                .min_by(|a, b| f.fill[*a as usize].total_cmp(&f.fill[*b as usize]));
+            if let Some(p) = open {
+                f.data[p as usize] += 0.5 * FEED * (0.3 + f.hold);
+            }
+            if loud && f.hold > 0.3 && !f.hold_said && self.stage_t > 6.0 && self.run.mind.voice.is_none() {
+                f.hold_said = true;
+                self.run.mind.say("A ESTE LO SOSTENGO YO. TODAVÍA TE ESTOY LEYENDO.");
+            }
+        }
+        let f = &mut self.run.file;
         if !f.pressed && f.press > 0.25 && loud {
             f.pressed = true;
             self.run.mind.say("NO TE DEJAS LEER. ENTONCES APRIETO.");
@@ -991,6 +1030,92 @@ impl Game {
             self.run.mind.say("YA TE ALCANCÉ. AFLOJO.");
             self.note("afloja");
         }
+    }
+
+    /// Qué tan atrás va en leerte, de 0 (al día) a 1. El primer escenario es para conocerse.
+    pub fn read_lag(&self) -> f32 {
+        if self.run.zone == Zone::Heart || self.duo_on() {
+            return 0.0;
+        }
+        let u = self.run.voyage(self.stage_part());
+        if u < 1.0 {
+            return 0.0;
+        }
+        let (_, long) = span(self.run.lap);
+        let due = (u / long as f32).min(1.0);
+        ((due - self.run.file.share() - LATE) / FAR).clamp(0.0, 1.0)
+    }
+
+    /// Llega un jefe: si el Corazón va atrasado, lo sostiene para alcanzar a leerte en la pelea.
+    pub fn start_hold(&mut self) {
+        let lag = self.read_lag();
+        let first = self.run.cleared == 0 && self.run.lap == 0;
+        // los titanes y los definitivos ya traen su propio paso; y entre dos cada quien tiene medio
+        let gated = !self.duo_on()
+            && self.run.zone != Zone::Heart
+            && !matches!(
+                self.run.boss.kind,
+                crate::forja::BossKind::Last(_) | crate::forja::BossKind::Titan(_)
+            );
+        let f = &mut self.run.file;
+        f.hold = lag;
+        f.hold_said = false;
+        f.read = 0.0;
+        f.holding = 0.0;
+        f.read_len = match (gated, first) {
+            (false, _) => 0.0,
+            (_, true) => READ_FIRST,
+            _ => READ * (1.0 + 0.5 * lag),
+        };
+    }
+
+    /// ¿Sigue leyendo esta pelea? Mientras tanto, al jefe no se le acaba la vida.
+    pub fn reading(&self) -> bool {
+        let f = &self.run.file;
+        f.read_len > 0.0 && f.read < 1.0 && self.stage == Stage::Boss
+    }
+
+    /// Cuánto lleva leído de la pelea, para la raya de encima de la barra.
+    pub fn read_bar(&self) -> Option<f32> {
+        (self.reading() && self.boss.is_some() && !self.staging()).then_some(self.run.file.read)
+    }
+
+    /// Un golpe que lo habría tumbado no entró: el Corazón lo está sosteniendo.
+    pub fn held_up(&mut self) {
+        let f = &mut self.run.file;
+        f.holding = 0.7;
+        if !f.hold_told {
+            f.hold_told = true;
+            self.tip = Some((
+                "EL CORAZÓN TE LEE".into(),
+                "MIENTRAS LEE LA PELEA, NO DEJA CAER AL JEFE".into(),
+                7.0,
+            ));
+        }
+    }
+
+    /// La lectura avanza mientras de verdad se pelea.
+    pub fn tick_read(&mut self, dt: f32) {
+        let fighting = self.stage == Stage::Boss && self.boss.is_some() && !self.staging() && !self.debut();
+        let f = &mut self.run.file;
+        let held = f.holding > 0.0;
+        f.holding = (f.holding - dt).max(0.0);
+        if !fighting || f.read_len <= 0.0 || f.read >= 1.0 {
+            return;
+        }
+        f.read = (f.read + dt * if held { HURRY } else { 1.0 } / f.read_len).min(1.0);
+        if f.read >= 1.0 {
+            self.snd(Sfx::Read);
+            if held {
+                self.float_text(self.player + vec2(0.0, -18.0), "YA TE LEYÓ", Ramp::Red);
+            }
+            self.note("ya leyo la pelea");
+        }
+    }
+
+    /// Cuánto más aguanta el jefe por eso (1 = lo de siempre).
+    pub fn read_hold(&self) -> f32 {
+        1.0 + HOLD * self.run.file.hold
     }
 
     /// ¿Está apretando? (para el marcador)
